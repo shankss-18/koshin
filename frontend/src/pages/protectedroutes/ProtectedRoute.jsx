@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import API_BASE from '../../config'
 import authFetch from '../../authFetch'
@@ -7,21 +7,29 @@ const ProtectedRoute = ({children}) => {
 
     const [isAuthenticated, setIsAuth] = useState(null)
 
-    useEffect(() =>{
-        const checkAuth = async() =>{
-            try{
+    useEffect(() => {
+        let active = true
+        const checkAuth = async () => {
+            try {
                 const res = await authFetch(`${API_BASE}/me`)
-                setIsAuth(res.ok)
-            }
-            catch(err){
-                setIsAuth(false)
+                if (res.status === 401) {
+                    localStorage.removeItem("access_token")
+                }
+                if (active) {
+                    setIsAuth(res.ok)
+                }
+            } catch {
+                if (active) {
+                    setIsAuth(false)
+                }
             }
         }
         checkAuth()
-    },[])
+        return () => { active = false }
+    }, [])
 
-    if(isAuthenticated === null){
-        return <div className="flex justify-center items-center min-h-screen text-gray-400">Loading...</div>
+    if (isAuthenticated === null) {
+        return <div className="flex justify-center items-center min-h-screen bg-[#0B0D11] text-gray-400">Loading...</div>
     }
     return isAuthenticated ? children : <Navigate to="/login" replace/>
 }

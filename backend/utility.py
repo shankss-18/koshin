@@ -1,22 +1,47 @@
 from groq import Groq
-import os, math, time
+import os, math, time, re
+from bson import ObjectId
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # Cache the embedding model so it's loaded only once per process (not per request)
 _embedding_model = None
 
+
+def get_vectorstore_dir(chat_id):
+    return os.path.join(BASE_DIR, "vectorstores", str(chat_id))
+
+
+def parse_object_id(value):
+    if not isinstance(value, str) or not ObjectId.is_valid(value):
+        return None
+    return ObjectId(value)
+
+
 def get_embedding_model():
     global _embedding_model
     if _embedding_model is None:
+        hf_token = os.getenv("HF_API_TOKEN")
+        if not hf_token:
+            raise ValueError("HF_API_TOKEN is not configured")
         from langchain_huggingface import HuggingFaceEndpointEmbeddings
         # API-based embeddings — no local model, no torch, no 2GB download
         _embedding_model = HuggingFaceEndpointEmbeddings(
             model="sentence-transformers/all-MiniLM-L6-v2",
-            huggingfacehub_api_token=os.getenv("HF_API_TOKEN")
+            huggingfacehub_api_token=hf_token
         )
     return _embedding_model
 
+
+def _get_groq_client():
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        raise ValueError("GROQ_API_KEY is not configured")
+    return Groq(api_key=api_key)
+
+
 def decompose_query(query):
-    groq_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+    groq_client = _get_groq_client()
     resp = groq_client.chat.completions.create(
         model="llama-3.1-8b-instant",
         messages=[{"role": "user", "content":
@@ -24,9 +49,18 @@ def decompose_query(query):
             f"If it's already a single simple question, just return it as-is.\n\nQuestion: {query}"}],
         temperature=0
     )
-    lines = resp.choices[0].message.content.split("\n")
-    sub_qs = [l.split(".", 1)[-1].strip() for l in lines if l.strip()]
+    content = resp.choices[0].message.content or ""
+    lines = content.split("\n")
+    sub_qs = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        cleaned = re.sub(r"^\s*(?:\d+[.)]\s+|[-*•]\s+)", "", stripped).strip()
+        if cleaned and not cleaned.lower().startswith("here are"):
+            sub_qs.append(cleaned)
     return sub_qs or [query]
+
 
 def retrieve_for_query(query, vector_store, k=4):
     sub_questions = decompose_query(query)
@@ -35,22 +69,23 @@ def retrieve_for_query(query, vector_store, k=4):
     for sq in sub_questions:
         results = vector_store.similarity_search(sq, k=k)
         for r in results:
-            key = r.page_content[:80] 
+            key = r.page_content[:120]
             if key not in seen:
                 seen.add(key)
                 all_chunks.append(r)
     return all_chunks
 
+
 def askQuery(query, chatHistory, vector_store):
     start = time.time()
-    groq_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+    groq_client = _get_groq_client()
     retrived_chunks = retrieve_for_query(query, vector_store)
     context_text = "\n\n".join(
-        f"[Source: {doc.metadata.get('source')} | Page: {doc.metadata.get('page')}]\n{doc.page_content}"
+        f"[Source: {doc.metadata.get('source')} | Page: {(doc.metadata.get('page') + 1) if isinstance(doc.metadata.get('page'), int) else doc.metadata.get('page')}]\n{doc.page_content}"
         for doc in retrived_chunks
-    )    
+    )
     history_text = "\n\n".join(chatHistory[-12:])
-    
+
     prompt = f"""You are Koshin, an AI assistant built by Zeroprof — a company that specialises in building AI-powered support tools grounded in user-uploaded documents.
 
     Your role is to answer questions based solely on the documents the user has uploaded. You are helpful, precise, and conversational.
@@ -72,14 +107,14 @@ def askQuery(query, chatHistory, vector_store):
     Question: {query}
 
     Answer:"""
-    
+
     response = groq_client.chat.completions.create(
         model="llama-3.3-70b-versatile",
         messages=[{"role": "user", "content": prompt}],
         temperature=0.3
     )
 
-    answer = response.choices[0].message.content
+    answer = response.choices[0].message.content or ""
     end = time.time()
-    timeTaken = math.floor((end - start) * 10)/10
+    timeTaken = math.floor((end - start) * 10) / 10
     return answer, timeTaken

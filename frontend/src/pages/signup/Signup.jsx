@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import "./signup.css"
 import { useNavigate } from 'react-router-dom'
 import API_BASE from '../../config'
@@ -35,7 +35,7 @@ const Signup = () => {
         return
       }
       navigate("/login")
-    }catch(err){
+    }catch{
       setError("An error occurred. Please try again.")
     } finally {
       setLoading(false)
@@ -43,8 +43,8 @@ const Signup = () => {
   }
 
   return (
-    <div className='flex justify-center items-center min-h-screen mainCont px-4 py-10'>
-      <div className='w-full max-w-sm'>
+    <div className='flex justify-center h-dvh overflow-y-auto mainCont px-4 py-10'>
+      <div className='w-full max-w-sm my-auto'>
 
         {/* Brand header */}
         <div className='flex justify-center items-center gap-3 mb-8'>
@@ -93,10 +93,11 @@ const Signup = () => {
             <label className='field-label' htmlFor="password">Password</label>
             <input
               className='field-input'
-              placeholder='At least 8 characters'
+              placeholder='At least 3 characters'
               type="password"
               name="password"
               id="password"
+              minLength={3}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required

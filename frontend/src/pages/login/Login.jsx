@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import './login.css'
 import { useNavigate } from 'react-router-dom'
 import API_BASE from '../../config'
@@ -51,8 +51,8 @@ const Login = () => {
   }
 
   return (
-    <div className='flex justify-center items-center min-h-screen mainCont px-4 py-10'>
-      <div className='w-full max-w-sm'>
+    <div className='flex justify-center h-dvh overflow-y-auto mainCont px-4 py-10'>
+      <div className='w-full max-w-sm my-auto'>
 
         {/* Brand header */}
         <div className='flex justify-center items-center gap-3 mb-8'>
@@ -87,7 +87,7 @@ const Login = () => {
             <label className='field-label' htmlFor="password">Password</label>
             <input
               className='field-input'
-              placeholder='At least 8 characters'
+              placeholder='Enter your password'
               type="password"
               name="password"
               id="password"

@@ -1,6 +1,6 @@
-import React, {useState, useEffect} from 'react'
+import { useState, useEffect } from 'react'
 import './home.css'
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom'
 import API_BASE from '../../config'
 import authFetch from '../../authFetch'
 
@@ -9,60 +9,79 @@ const Home = () => {
     const navigate = useNavigate()
     const [recentChats, setRecentChats] = useState([])
     const [loadingChats, setLoadingChats] = useState(true)
+    const [error, setError] = useState("")
 
-    useEffect(()=>{
-        const fetchChats = async()=>{
-            try{
+    useEffect(() => {
+        let active = true
+        const fetchChats = async () => {
+            try {
                 const res = await authFetch(`${API_BASE}/chats`)
+                if (res.status === 401) {
+                    localStorage.removeItem("access_token")
+                    navigate("/login")
+                    return
+                }
                 const data = await res.json()
-                setRecentChats(data)
-            }catch(err){
+                if (active) {
+                    if (res.ok && Array.isArray(data)) {
+                        setRecentChats(data)
+                    } else {
+                        setError(data?.error || "Failed to load chats.")
+                    }
+                }
+            } catch (err) {
                 console.log(err)
-            }finally{
-                setLoadingChats(false)
+                if (active) {
+                    setError("Failed to connect to server.")
+                }
+            } finally {
+                if (active) {
+                    setLoadingChats(false)
+                }
             }
         }
         fetchChats()
-    }, [])
+        return () => { active = false }
+    }, [navigate])
 
-    const handleLogout = async()=>{
+    const handleLogout = async () => {
         try {
-            const res = await authFetch(`${API_BASE}/logout`,{
-                method:"POST",
-                headers:{
+            const res = await authFetch(`${API_BASE}/logout`, {
+                method: "POST",
+                headers: {
                     "Content-Type": "application/json"
                 }
             })
-            const data = await res.json()
-            if(!res.ok){
-                console.log("Logout failed")
-                return
+            if (!res.ok) {
+                console.log("Logout request returned non-ok status")
             }
-            localStorage.removeItem("access_token")
-            navigate("/login")
         } catch (err) {
             console.log(err)
+        } finally {
+            localStorage.removeItem("access_token")
+            navigate("/login")
         }
     }
 
-    const handleNewChat = async()=>{
-        try{
+    const handleNewChat = async () => {
+        setError("")
+        try {
             const res = await authFetch(`${API_BASE}/chats`, {
-                method:"POST",
-                headers:{
+                method: "POST",
+                headers: {
                     "Content-Type": "application/json"
                 },
-                body: JSON.stringify({title: "New Chat"})
+                body: JSON.stringify({ title: "New Chat" })
             })
             const data = await res.json()
-            if(!res.ok){
-                console.log("Failed to create chat")
+            if (!res.ok) {
+                setError(data?.error || "Failed to create chat.")
                 return
             }
             navigate(`/chat/${data.chat_id}`)
-
-        }catch(err){
+        } catch (err) {
             console.log(err)
+            setError("Failed to create chat. Please try again.")
         }
     }
 
@@ -70,21 +89,26 @@ const Home = () => {
         const confirmed = window.confirm("Delete this chat? This can't be undone.")
         if (!confirmed) return
 
+        setError("")
         try {
             const res = await authFetch(`${API_BASE}/chats/${chatId}`, {
                 method: "DELETE"
             })
             if (res.ok) {
                 setRecentChats(prev => prev.filter(c => c.chat_id !== chatId))
+            } else {
+                const data = await res.json().catch(() => ({}))
+                setError(data?.error || "Failed to delete chat.")
             }
         } catch (err) {
             console.log(err)
+            setError("Failed to delete chat. Please try again.")
         }
     }
 
 
     return (
-        <div className='min-h-screen mainCont'>
+        <div className='h-dvh overflow-y-auto mainCont flex flex-col'>
 
             {/* Navbar */}
             <div className="navBar flex justify-between items-center px-4 sm:px-8 py-0 h-[68px] shadow-[0_8px_24px_-8px_rgba(0,0,0,0.6)] relative z-10">
@@ -104,10 +128,16 @@ const Home = () => {
             </div>
 
             {/* Body */}
-            <div className="bodyDiv px-4 sm:px-6 py-8 w-full max-w-2xl mx-auto">
+            <div className="bodyDiv flex-1 px-4 sm:px-6 py-8 w-full max-w-2xl mx-auto">
 
                 <h1 className='text-2xl sm:text-3xl text-[#e9e9e9] font-normal'>Your conversations</h1>
                 <p className='text-gray-500 text-sm mt-2 font-normal tracking-wide'>Pick up where you left off, or start something new.</p>
+
+                {error && (
+                    <div className='mt-4 bg-red-500/10 border border-red-500/25 rounded-xl px-4 py-2.5 text-xs text-red-400'>
+                        {error}
+                    </div>
+                )}
 
                 {/* New Chat card */}
                 <div

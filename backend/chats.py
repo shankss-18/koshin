@@ -1,22 +1,26 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from db import db
-from datetime import datetime
-from bson import ObjectId
+from utility import get_vectorstore_dir, parse_object_id
+from datetime import datetime, timezone
+import os
+import shutil
 
 chats_bp = Blueprint("chats", __name__)
+
 
 @chats_bp.route("/chats", methods=["POST"])
 @jwt_required()
 def create_chat():
     user_id = get_jwt_identity()
-    data = request.get_json() or {}
-    title = data.get("title", "New Chat")
+    data = request.get_json(silent=True) or {}
+    raw_title = data.get("title")
+    title = raw_title.strip() if isinstance(raw_title, str) and raw_title.strip() else "New Chat"
 
     chat = {
         "user_id": user_id,
         "title": title,
-        "created_at": datetime.utcnow()
+        "created_at": datetime.now(timezone.utc)
     }
     result = db.chats.insert_one(chat)
 
@@ -47,8 +51,11 @@ def get_chats():
 @jwt_required()
 def get_messages(chat_id):
     user_id = get_jwt_identity()
+    oid = parse_object_id(chat_id)
+    if oid is None:
+        return jsonify({"error": "Invalid chat ID"}), 400
 
-    chat = db.chats.find_one({"_id": ObjectId(chat_id), "user_id": user_id})
+    chat = db.chats.find_one({"_id": oid, "user_id": user_id})
     if not chat:
         return jsonify({"error": "Chat not found"}), 404
 
@@ -63,16 +70,20 @@ def get_messages(chat_id):
     ]
     return jsonify(result), 200
 
+
 @chats_bp.route("/chats/<chat_id>", methods=["GET"])
 @jwt_required()
 def get_chat(chat_id):
     user_id = get_jwt_identity()
-    chat = db.chats.find_one({"_id": ObjectId(chat_id), "user_id": user_id})
+    oid = parse_object_id(chat_id)
+    if oid is None:
+        return jsonify({"error": "Invalid chat ID"}), 400
+
+    chat = db.chats.find_one({"_id": oid, "user_id": user_id})
     if not chat:
         return jsonify({"error": "Chat not found"}), 404
 
-    import os
-    persist_dir = f"./vectorstores/{chat_id}"
+    persist_dir = get_vectorstore_dir(chat_id)
     has_documents = os.path.exists(persist_dir) and len(os.listdir(persist_dir)) > 0
 
     return jsonify({
@@ -82,36 +93,49 @@ def get_chat(chat_id):
         "files": chat.get("files", [])
     }), 200
 
+
 @chats_bp.route("/chats/<chat_id>", methods=["DELETE"])
 @jwt_required()
 def delete_chat(chat_id):
     user_id = get_jwt_identity()
-    chat = db.chats.find_one({"_id": ObjectId(chat_id), "user_id": user_id})
+    oid = parse_object_id(chat_id)
+    if oid is None:
+        return jsonify({"error": "Invalid chat ID"}), 400
+
+    chat = db.chats.find_one({"_id": oid, "user_id": user_id})
     if not chat:
         return jsonify({"error": "Chat not found"}), 404
 
-    db.chats.delete_one({"_id": ObjectId(chat_id)})
+    db.chats.delete_one({"_id": oid})
     db.messages.delete_many({"chat_id": chat_id})
 
-    import shutil, os
-    persist_dir = f"./vectorstores/{chat_id}"
+    persist_dir = get_vectorstore_dir(chat_id)
     if os.path.exists(persist_dir):
-        shutil.rmtree(persist_dir)
+        try:
+            shutil.rmtree(persist_dir)
+        except OSError as e:
+            print(f"Warning: could not remove vectorstore dir {persist_dir}: {e}")
 
     return jsonify({"message": "Chat deleted"}), 200
+
 
 @chats_bp.route("/chats/<chat_id>", methods=["PATCH"])
 @jwt_required()
 def rename_chat(chat_id):
     user_id = get_jwt_identity()
-    chat = db.chats.find_one({"_id": ObjectId(chat_id), "user_id": user_id})
+    oid = parse_object_id(chat_id)
+    if oid is None:
+        return jsonify({"error": "Invalid chat ID"}), 400
+
+    chat = db.chats.find_one({"_id": oid, "user_id": user_id})
     if not chat:
         return jsonify({"error": "Chat not found"}), 404
 
-    data = request.get_json()
-    new_title = data.get("title", "").strip()
+    data = request.get_json(silent=True) or {}
+    raw_title = data.get("title")
+    new_title = raw_title.strip() if isinstance(raw_title, str) else ""
     if not new_title:
         return jsonify({"error": "Title cannot be empty"}), 400
 
-    db.chats.update_one({"_id": ObjectId(chat_id)}, {"$set": {"title": new_title}})
+    db.chats.update_one({"_id": oid}, {"$set": {"title": new_title}})
     return jsonify({"message": "Title updated", "title": new_title}), 200

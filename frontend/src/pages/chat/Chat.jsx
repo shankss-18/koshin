@@ -1,53 +1,104 @@
-import React, { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import './chat.css'
-import docImage from './icons/doc-icon.png';
+import docImage from './icons/doc-icon.png'
 import ReactMarkdown from 'react-markdown'
-import {useNavigate, useParams} from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import API_BASE from '../../config'
 import authFetch from '../../authFetch'
 
-const Chat = () => {
+const pairMessages = (messages) => {
+  const paired = []
+  let i = 0
+  while (i < messages.length) {
+    const current = messages[i]
+    const next = messages[i + 1]
+    if (current?.role === 'user') {
+      paired.push({
+        id: `msg-${i}`,
+        user: current.content || '',
+        bot: next?.role === 'assistant' ? next.content || '' : '',
+        source: [],
+      })
+      i += next?.role === 'assistant' ? 2 : 1
+    } else {
+      paired.push({
+        id: `msg-${i}`,
+        user: null,
+        bot: current?.content || '',
+        source: [],
+      })
+      i += 1
+    }
+  }
+  return paired
+}
 
+const Chat = () => {
   const navigate = useNavigate()
-  const {chatId} = useParams()
-  const [chatHistory,setChatHistory] = useState([])
-  const [loadingMessages, setLoadingMessages] = useState(true)
+  const { chatId } = useParams()
+
+  const [chatHistory, setChatHistory] = useState([])
+  const [loadedChatId, setLoadedChatId] = useState(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const inputBarRef = useRef(null)
   const [inputBarBottom, setInputBarBottom] = useState(0)
+  const [userQuery, setUserquery] = useState('')
+  const [recentChats, setRecentChats] = useState([])
+  const [chatInfo, setChatInfo] = useState({ title: 'New chat', has_documents: false, files: [] })
+  const [editingChatId, setEditingChatId] = useState(null)
+  const [titleInput, setTitleInput] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [uploadErrorState, setUploadErrorState] = useState(null)
 
-  useEffect(()=>{
-    const fetchMessages = async() =>{
-      try{
+  const loadingMessages = loadedChatId !== chatId
+  const editingTitle = editingChatId === chatId
+  const uploadError = uploadErrorState?.chatId === chatId ? uploadErrorState.message : ''
+  const visibleHistory = loadingMessages ? [] : chatHistory
+
+  const inputBarRef = useRef(null)
+  const chatEndRef = useRef(null)
+
+  useEffect(() => {
+    let active = true
+
+    const fetchMessages = async () => {
+      try {
         const res = await authFetch(`${API_BASE}/chats/${chatId}/messages`)
+        if (res.status === 401) {
+          localStorage.removeItem('access_token')
+          navigate('/login')
+          return
+        }
+        if (res.status === 400 || res.status === 404) {
+          navigate('/')
+          return
+        }
         const data = await res.json()
+        if (!active) return
         if (!Array.isArray(data)) {
-          console.log("Unexpected response from /messages:", data)
+          console.log('Unexpected response from /messages:', data)
           setChatHistory([])
           return
         }
-        const paired = []
-        for(let i = 0;i<data.length;i+=2){
-          paired.push({
-            id: i,
-            user: data[i]?.content || "",
-            bot: data[i+1]?.content || "",
-            source: []
-          })
-        }
-        setChatHistory(paired)
-      }catch(err){
+        setChatHistory(pairMessages(data))
+      } catch (err) {
         console.log(err)
-      }finally{
-        setLoadingMessages(false)
+        if (active) {
+          setChatHistory([])
+        }
+      } finally {
+        if (active) {
+          setLoadedChatId(chatId)
+        }
       }
     }
     fetchMessages()
-  },[chatId])
-  
+    return () => { active = false }
+  }, [chatId, navigate])
+
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" })
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [chatHistory])
 
   // Visual Viewport API — pins input bar exactly above keyboard on mobile
@@ -71,16 +122,13 @@ const Chat = () => {
     }
   }, [])
 
-  const [userQuery, setUserquery] = useState('')
-  const chatEndRef = React.useRef(null)
-  const [recentChats, setRecentChats] = useState([])
-
   useEffect(() => {
+    let active = true
     const fetchRecentChats = async () => {
       try {
         const res = await authFetch(`${API_BASE}/chats`)
         const data = await res.json()
-        if (Array.isArray(data)) {
+        if (active && res.ok && Array.isArray(data)) {
           setRecentChats(data)
         }
       } catch (err) {
@@ -88,14 +136,16 @@ const Chat = () => {
       }
     }
     fetchRecentChats()
+    return () => { active = false }
   }, [chatId])
 
   useEffect(() => {
+    let active = true
     const fetchChatInfo = async () => {
       try {
         const res = await authFetch(`${API_BASE}/chats/${chatId}`)
         const data = await res.json()
-        if (res.ok) {
+        if (active && res.ok) {
           setChatInfo(data)
         }
       } catch (err) {
@@ -103,18 +153,19 @@ const Chat = () => {
       }
     }
     fetchChatInfo()
+    return () => { active = false }
   }, [chatId])
 
   const handleNewChat = async () => {
     try {
       const res = await authFetch(`${API_BASE}/chats`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "New Chat" })
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'New Chat' })
       })
       const data = await res.json()
       if (!res.ok) {
-        console.log("Failed to create chat")
+        console.log('Failed to create chat')
         return
       }
       navigate(`/chat/${data.chat_id}`)
@@ -126,17 +177,17 @@ const Chat = () => {
   const handleLogout = async () => {
     try {
       const res = await authFetch(`${API_BASE}/logout`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" }
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
       })
       if (!res.ok) {
-        console.log("Logout failed")
-        return
+        console.log('Logout request returned non-ok status')
       }
-      localStorage.removeItem("access_token")
-      navigate("/login")
     } catch (err) {
       console.log(err)
+    } finally {
+      localStorage.removeItem('access_token')
+      navigate('/login')
     }
   }
 
@@ -146,7 +197,7 @@ const Chat = () => {
 
     try {
       const res = await authFetch(`${API_BASE}/chats/${chatIdToDelete}`, {
-        method: "DELETE"
+        method: 'DELETE'
       })
       if (res.ok) {
         setRecentChats(prev => prev.filter(c => c.chat_id !== chatIdToDelete))
@@ -163,14 +214,14 @@ const Chat = () => {
   const handleTitleSave = async () => {
     const trimmed = titleInput.trim()
     if (!trimmed || trimmed === chatInfo.title) {
-      setEditingTitle(false)
+      setEditingChatId(null)
       return
     }
 
     try {
       const res = await authFetch(`${API_BASE}/chats/${chatId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: trimmed })
       })
       const data = await res.json()
@@ -181,71 +232,110 @@ const Chat = () => {
     } catch (err) {
       console.log(err)
     } finally {
-      setEditingTitle(false)
+      setEditingChatId(null)
     }
   }
 
-  const sendMsg = async(userInput) =>{
+  const sendMsg = async (userInput) => {
+    const trimmed = userInput.trim()
+    if (!trimmed || sending || uploading) return
+
+    const msgId = `local-${Date.now()}-${Math.random().toString(36).slice(2)}`
     const newChat = {
-      id: chatHistory.length + 1,
-      user: userInput,
+      id: msgId,
+      user: trimmed,
       bot: null,
-      source: []
+      source: [],
+      isError: false,
     }
-    setChatHistory([...chatHistory,newChat])
+    setChatHistory(prev => [...prev, newChat])
     setUserquery('')
+    setSending(true)
 
-    const response = await authFetch(`${API_BASE}/chats/${chatId}/query`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        query: userInput
-      }),
-    });
+    try {
+      const response = await authFetch(`${API_BASE}/chats/${chatId}/query`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          query: trimmed
+        }),
+      })
 
-    const data = await response.json()
-    setChatHistory(prev => prev.map(chat=> {
-      if(chat.id === newChat.id){
-        return { ...chat, bot: data.answer }
+      if (response.status === 401) {
+        localStorage.removeItem('access_token')
+        navigate('/login')
+        return
       }
-      return chat
-    }))
+
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        const errorText = data.error || data.message || 'Failed to get a response. Please try again.'
+        setChatHistory(prev => prev.map(chat =>
+          chat.id === msgId ? { ...chat, bot: errorText, isError: true } : chat
+        ))
+        return
+      }
+
+      setChatHistory(prev => prev.map(chat =>
+        chat.id === msgId ? { ...chat, bot: data.answer || '' } : chat
+      ))
+    } catch (err) {
+      console.log(err)
+      setChatHistory(prev => prev.map(chat =>
+        chat.id === msgId
+          ? { ...chat, bot: 'Network error: failed to reach the server. Please try again.', isError: true }
+          : chat
+      ))
+    } finally {
+      setSending(false)
+    }
   }
 
-  const [chatInfo, setChatInfo] = useState({ title: "New chat", has_documents: false })
-  const [editingTitle, setEditingTitle] = useState(false)
-  const [titleInput, setTitleInput] = useState("")
-
-  const handleFileChange = (e)=>{
-    const selectedFiles = Array.from(e.target.files)
+  const handleFileChange = (e) => {
+    const selectedFiles = Array.from(e.target.files || [])
+    e.target.value = ''
+    if (selectedFiles.length === 0) return
     uploadFiles(selectedFiles)
   }
 
-  const [uploading, setUploading] = useState(false)
-  const uploadFiles = async(selectedFiles) =>{
+  const uploadFiles = async (selectedFiles) => {
+    setUploadErrorState(null)
     setUploading(true)
-    document.getElementById('inputBox').disabled = true
-    document.getElementById('sendBtn').disabled = true
-    if(selectedFiles.length==0){
-      setUploading(false)
-      return
-    }
 
     const formData = new FormData()
-    selectedFiles.forEach(file => formData.append('files',file))
+    selectedFiles.forEach(file => formData.append('files', file))
 
-    const response = await authFetch(`${API_BASE}/chats/${chatId}/upload`, {
-      method:"POST",
-      body: formData,
-    })
-    const data = await response.json()
-    console.log(data.message)
-    setChatInfo(prev => ({ ...prev, has_documents: true, files: selectedFiles.map(f => f.name) }))
-    document.getElementById('inputBox').disabled = false
-    document.getElementById('sendBtn').disabled = false
-    setUploading(false)
+    try {
+      const response = await authFetch(`${API_BASE}/chats/${chatId}/upload`, {
+        method: 'POST',
+        body: formData,
+      })
+
+      if (response.status === 401) {
+        localStorage.removeItem('access_token')
+        navigate('/login')
+        return
+      }
+
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        setUploadErrorState({ chatId, message: data.error || data.message || 'Failed to upload documents.' })
+        return
+      }
+
+      setChatInfo(prev => ({
+        ...prev,
+        has_documents: true,
+        files: data.files || selectedFiles.map(f => f.name)
+      }))
+    } catch (err) {
+      console.log(err)
+      setUploadErrorState({ chatId, message: 'Network error while uploading documents. Please try again.' })
+    } finally {
+      setUploading(false)
+    }
   }
 
 
@@ -377,7 +467,7 @@ const Chat = () => {
               ) : (
                 <h1
                   className='text-sm sm:text-base text-[#e9e9e9] font-medium cursor-pointer hover:underline truncate'
-                  onClick={() => { setTitleInput(chatInfo.title); setEditingTitle(true) }}
+                  onClick={() => { setTitleInput(chatInfo.title); setEditingChatId(chatId) }}
                 >
                   {chatInfo.title}
                 </h1>
@@ -387,27 +477,43 @@ const Chat = () => {
               )}
             </div>
           </div>
-          <label className='flex items-center gap-1.5 text-gray-400 text-xs font-medium tracking-wide cursor-pointer hover:text-white transition-colors border border-[#2A2E38] hover:border-[#3A3E48] rounded-lg px-2.5 sm:px-3 py-1.5 shrink-0 whitespace-nowrap'>
+          <label className={`flex items-center gap-1.5 text-gray-400 text-xs font-medium tracking-wide transition-colors border border-[#2A2E38] rounded-lg px-2.5 sm:px-3 py-1.5 shrink-0 whitespace-nowrap ${uploading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:text-white hover:border-[#3A3E48]'}`}>
             <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" strokeLinecap="round" strokeLinejoin="round"/>
             </svg>
-            <input type="file" hidden multiple accept='.pdf' required onChange={handleFileChange}/>
+            <input type="file" hidden multiple accept='.pdf' disabled={uploading} onChange={handleFileChange}/>
             <span className='hidden sm:inline'>{chatInfo.has_documents ? 'Replace' : 'Attach'} docs</span>
             <span className='sm:hidden'>{chatInfo.has_documents ? 'Replace' : 'Attach'}</span>
           </label>
         </div>
 
+        {uploadError && (
+          <div className='mx-4 sm:mx-6 mt-3 max-w-3xl self-center w-[calc(100%-2rem)] sm:w-[calc(100%-3rem)] bg-red-500/10 border border-red-500/25 rounded-xl px-4 py-2 text-xs text-red-400 flex items-center justify-between gap-2'>
+            <span>{uploadError}</span>
+            <button
+              type='button'
+              className='text-red-300 hover:text-white shrink-0'
+              onClick={() => setUploadErrorState(null)}
+              aria-label='Dismiss upload error'
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {/* Chat messages */}
-        {chatHistory.length > 0 && (
+        {!uploading && visibleHistory.length > 0 && (
           <div
             className='flex-1 flex flex-col justify-start px-4 sm:px-6 py-6 sm:py-8 overflow-y-auto max-w-3xl mx-auto w-full'
             style={{ WebkitOverflowScrolling: 'touch', paddingBottom: `calc(80px + ${inputBarBottom}px)` }}
           >
-            {chatHistory.map((ech, index) => (
-              <div className='flex flex-col mb-6 sm:mb-8' key={index}>
-                <p className='bg-[#2A2E38] px-3 sm:px-4 py-2.5 rounded-2xl text-gray-200 text-[13px] sm:text-[14px] self-end mb-4 max-w-[85%] sm:max-w-xl'>{ech.user}</p>
+            {visibleHistory.map((ech) => (
+              <div className='flex flex-col mb-6 sm:mb-8' key={ech.id}>
+                {ech.user !== null && (
+                  <p className='bg-[#2A2E38] px-3 sm:px-4 py-2.5 rounded-2xl text-gray-200 text-[13px] sm:text-[14px] self-end mb-4 max-w-[85%] sm:max-w-xl'>{ech.user}</p>
+                )}
                 <div>
-                  <div className='text-gray-300 text-[13px] sm:text-[14px] self-start prose prose-invert prose-sm max-w-none leading-relaxed'>
+                  <div className={`text-[13px] sm:text-[14px] self-start prose prose-invert prose-sm max-w-none leading-relaxed ${ech.isError ? 'text-red-400' : 'text-gray-300'}`}>
                     {ech.bot === null ? (
                       <div className='flex gap-1.5 py-2'>
                         <span className='w-1.5 h-1.5 bg-gray-500 rounded-full animate-bounce [animation-delay:-0.3s]'></span>
@@ -419,31 +525,43 @@ const Chat = () => {
                     )}
                   </div>
 
-                  <div className='flex flex-wrap justify-start gap-2 mt-2'>
-                    {ech.source.map((source, index) => (
-                      <div key={index} className='flex bg-[#20242E] border-[#262B36] border border-opacity-50 px-3 py-1 rounded-xl'>
-                        <p className='text-gray-200 text-[10px] font-medium flex items-center'>
-                          <img src={docImage} className="mr-1 text-white h-4 w-4" />
-                          {source.file}<span className='ml-1 mr-1 text-gray-500'>p.{source.page}</span> <span className='text-[#d98c4a]'>{source.score}</span>
-                        </p>
-                      </div>
-                    ))}
-                  </div>
+                  {ech.source?.length > 0 && (
+                    <div className='flex flex-wrap justify-start gap-2 mt-2'>
+                      {ech.source.map((source, idx) => (
+                        <div key={idx} className='flex bg-[#20242E] border-[#262B36] border border-opacity-50 px-3 py-1 rounded-xl'>
+                          <p className='text-gray-200 text-[10px] font-medium flex items-center'>
+                            <img src={docImage} alt="" className="mr-1 text-white h-4 w-4" />
+                            {source.file}<span className='ml-1 mr-1 text-gray-500'>p.{source.page}</span> <span className='text-[#d98c4a]'>{source.score}</span>
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <div ref={chatEndRef} />
               </div>
             ))}
+            <div ref={chatEndRef} />
           </div>
         )}
 
-        {chatHistory.length === 0 && uploading === false && (
+        {!uploading && loadingMessages && (
+          <div className='flex-1 flex justify-center items-center w-full px-6' style={{paddingBottom: `calc(80px + ${inputBarBottom}px)`}}>
+            <div className='flex gap-1.5'>
+              <span className='w-2 h-2 bg-gray-500 rounded-full animate-bounce [animation-delay:-0.3s]'></span>
+              <span className='w-2 h-2 bg-gray-500 rounded-full animate-bounce [animation-delay:-0.15s]'></span>
+              <span className='w-2 h-2 bg-gray-500 rounded-full animate-bounce'></span>
+            </div>
+          </div>
+        )}
+
+        {!uploading && !loadingMessages && visibleHistory.length === 0 && (
           <div className='flex-1 flex flex-col justify-center items-center w-full px-6 text-center' style={{paddingBottom: `calc(80px + ${inputBarBottom}px)`}}>
             <h2 className='text-lg sm:text-xl text-[#e9e9e9] font-medium mb-3'>Ask your document anything</h2>
             <p className='text-sm max-w-sm sm:max-w-md font-normal tracking-wide text-gray-500'>Attach a PDF above, then ask a question. Answers are grounded only in what's in the document.</p>
-          </div> 
+          </div>
         )}
 
-        {uploading === true && (
+        {uploading && (
           <div className='flex-1 flex flex-col justify-center items-center w-full px-6 text-center' style={{paddingBottom: `calc(80px + ${inputBarBottom}px)`}}>
             <div className='flex gap-1.5 mb-4'>
               <span className='w-2 h-2 bg-[#d98c4a] rounded-full animate-bounce [animation-delay:-0.3s]'></span>
@@ -470,17 +588,18 @@ const Chat = () => {
             <input
               id='inputBox'
               type="text"
-              className='flex-1 bg-transparent outline-none text-gray-200 text-sm placeholder-gray-500 py-2.5 leading-normal min-w-0'
+              disabled={uploading || sending}
+              className='flex-1 bg-transparent outline-none text-gray-200 text-sm placeholder-gray-500 py-2.5 leading-normal min-w-0 disabled:opacity-50'
               placeholder='Message Koshin...'
               onChange={(e)=> setUserquery(e.target.value)}
               value={userQuery}
-              onKeyDown={(e)=> e.key === 'Enter' && userQuery.trim() && sendMsg(userQuery)}
+              onKeyDown={(e)=> e.key === 'Enter' && !uploading && !sending && userQuery.trim() && sendMsg(userQuery)}
             />
             <button
               id='sendBtn'
-              disabled={!userQuery.trim()}
-              className='bg-[#d98c4a] disabled:bg-[#2a2d35] disabled:cursor-not-allowed w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors shrink-0'
-              onClick={()=> userQuery.trim() && sendMsg(userQuery)}
+              disabled={uploading || sending || !userQuery.trim()}
+              className='bg-[#d98c4a] text-[#0B0D11] disabled:bg-[#2a2d35] disabled:text-gray-500 disabled:cursor-not-allowed w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors shrink-0'
+              onClick={()=> !uploading && !sending && userQuery.trim() && sendMsg(userQuery)}
             >
               <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <path d="M12 19V5M5 12l7-7 7 7" strokeLinecap="round" strokeLinejoin="round"/>
