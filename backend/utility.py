@@ -57,13 +57,22 @@ def _get_groq_client():
 
 def decompose_query(query):
     groq_client = _get_groq_client()
-    resp = groq_client.chat.completions.create(
-        model="llama-3.1-8b-instant",
-        messages=[{"role": "user", "content":
+    model = os.getenv("GROQ_DECOMPOSE_MODEL", "openai/gpt-oss-20b")
+    kwargs = {
+        "model": model,
+        "messages": [{"role": "user", "content":
             f"Split this question into a numbered list of simple, independent sub-questions. "
             f"If it's already a single simple question, just return it as-is.\n\nQuestion: {query}"}],
-        temperature=0
-    )
+        "temperature": 0,
+    }
+    if "gpt-oss" in model:
+        kwargs["reasoning_effort"] = "low"
+
+    try:
+        resp = groq_client.chat.completions.create(**kwargs)
+    except Exception:
+        return [query]
+
     content = resp.choices[0].message.content or ""
     lines = content.split("\n")
     sub_qs = []
@@ -123,8 +132,9 @@ def askQuery(query, chatHistory, vector_store):
 
     Answer:"""
 
+    chat_model = os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-120b")
     response = groq_client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model=chat_model,
         messages=[{"role": "user", "content": prompt}],
         temperature=0.3
     )
