@@ -2,9 +2,14 @@ from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_chroma import Chroma
 from werkzeug.utils import secure_filename
-from utility import get_embedding_model, get_vectorstore_dir, parse_object_id
+from utility import (
+    build_vectorstore,
+    get_embedding_model,
+    parse_object_id,
+    sanitize_metadata,
+    save_chunks_to_db,
+)
 import os, shutil, tempfile
 from db import db
 
@@ -66,25 +71,12 @@ def upload(chat_id):
             }), 400
 
         embedding_model = get_embedding_model()
-        persist_dir = get_vectorstore_dir(chat_id)
-        collection_name = f"chat_{chat_id}"
+        texts = [c.page_content for c in chunks]
+        metadatas = [sanitize_metadata(c.metadata) for c in chunks]
+        embeddings = embedding_model.embed_documents(texts)
 
-        if os.path.exists(persist_dir) and len(os.listdir(persist_dir)) > 0:
-            vector_store = Chroma(
-                embedding_function=embedding_model,
-                persist_directory=persist_dir,
-                collection_name=collection_name
-            )
-            vector_store.reset_collection()
-            vector_store.add_documents(chunks)
-        else:
-            os.makedirs(os.path.dirname(persist_dir), exist_ok=True)
-            Chroma.from_documents(
-                embedding=embedding_model,
-                documents=chunks,
-                persist_directory=persist_dir,
-                collection_name=collection_name
-            )
+        save_chunks_to_db(db, chat_id, chunks, embeddings)
+        build_vectorstore(chat_id, embedding_model, texts, metadatas, embeddings)
 
         db.chats.update_one(
             {"_id": oid},

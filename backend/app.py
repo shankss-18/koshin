@@ -38,6 +38,7 @@ app.register_blueprint(auth_bp)
 app.register_blueprint(chats_bp)
 
 
+@app.route("/", methods=["GET", "HEAD"])
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({"status": "ok"}), 200

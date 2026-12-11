@@ -1,7 +1,7 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from db import db
-from utility import get_vectorstore_dir, parse_object_id
+from utility import get_vectorstore_dir, has_chat_documents, parse_object_id
 from datetime import datetime, timezone
 import os
 import shutil
@@ -83,14 +83,13 @@ def get_chat(chat_id):
     if not chat:
         return jsonify({"error": "Chat not found"}), 404
 
-    persist_dir = get_vectorstore_dir(chat_id)
-    has_documents = os.path.exists(persist_dir) and len(os.listdir(persist_dir)) > 0
+    has_documents = has_chat_documents(db, chat_id)
 
     return jsonify({
         "chat_id": str(chat["_id"]),
         "title": chat["title"],
         "has_documents": has_documents,
-        "files": chat.get("files", [])
+        "files": chat.get("files", []) if has_documents else []
     }), 200
 
 
@@ -108,6 +107,7 @@ def delete_chat(chat_id):
 
     db.chats.delete_one({"_id": oid})
     db.messages.delete_many({"chat_id": chat_id})
+    db.chunks.delete_many({"chat_id": chat_id})
 
     persist_dir = get_vectorstore_dir(chat_id)
     if os.path.exists(persist_dir):

@@ -271,6 +271,9 @@ const Chat = () => {
 
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
+        if (response.status === 404) {
+          setChatInfo(prev => ({ ...prev, has_documents: false, files: [] }))
+        }
         const errorText = data.error || data.message || 'Failed to get a response. Please try again.'
         setChatHistory(prev => prev.map(chat =>
           chat.id === msgId ? { ...chat, bot: errorText, isError: true } : chat

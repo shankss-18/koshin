@@ -1,10 +1,8 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
-from langchain_chroma import Chroma
-from utility import askQuery, get_embedding_model, get_vectorstore_dir, parse_object_id
+from utility import askQuery, get_or_restore_vectorstore, parse_object_id
 from db import db
 from datetime import datetime, timezone
-import os
 
 query_bp = Blueprint("query", __name__)
 
@@ -27,17 +25,10 @@ def query(chat_id):
     if not user_query:
         return jsonify({"error": "Query cannot be empty"}), 400
 
-    persist_dir = get_vectorstore_dir(chat_id)
-    if not os.path.exists(persist_dir) or len(os.listdir(persist_dir)) == 0:
-        return jsonify({"error": "No documents uploaded. Please attach a PDF first."}), 404
-
     try:
-        embedding_model = get_embedding_model()
-        vector_store = Chroma(
-            embedding_function=embedding_model,
-            persist_directory=persist_dir,
-            collection_name=f"chat_{chat_id}"
-        )
+        vector_store = get_or_restore_vectorstore(db, chat_id)
+        if vector_store is None:
+            return jsonify({"error": "No documents uploaded. Please attach a PDF first."}), 404
 
         past_messages = list(
             db.messages.find({"chat_id": chat_id}).sort("created_at", -1).limit(12)
