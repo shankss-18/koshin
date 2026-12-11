@@ -7,7 +7,6 @@ bcrypt
 groq
 langchain
 langchain-community
-langchain-huggingface
 langchain-chroma
 langchain-text-splitters
 pypdf

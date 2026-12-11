@@ -1,11 +1,33 @@
 from groq import Groq
 import os, math, time, re
 from bson import ObjectId
+from langchain_core.embeddings import Embeddings
+from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # Cache the embedding model so it's loaded only once per process (not per request)
 _embedding_model = None
+
+
+class ChromaONNXEmbeddings(Embeddings):
+    """Local ONNX all-MiniLM-L6-v2 embeddings via ChromaDB (no PyTorch, no paid API)."""
+
+    def __init__(self, batch_size=32):
+        self._ef = DefaultEmbeddingFunction()
+        self._batch_size = batch_size
+
+    def embed_documents(self, texts):
+        if not texts:
+            return []
+        embeddings = []
+        for i in range(0, len(texts), self._batch_size):
+            batch = texts[i:i + self._batch_size]
+            embeddings.extend([float(x) for x in vec] for vec in self._ef(batch))
+        return embeddings
+
+    def embed_query(self, text):
+        return [float(x) for x in self._ef([text])[0]]
 
 
 def get_vectorstore_dir(chat_id):
@@ -21,15 +43,8 @@ def parse_object_id(value):
 def get_embedding_model():
     global _embedding_model
     if _embedding_model is None:
-        hf_token = os.getenv("HF_API_TOKEN")
-        if not hf_token:
-            raise ValueError("HF_API_TOKEN is not configured")
-        from langchain_huggingface import HuggingFaceEndpointEmbeddings
-        # API-based embeddings — no local model, no torch, no 2GB download
-        _embedding_model = HuggingFaceEndpointEmbeddings(
-            model="sentence-transformers/all-MiniLM-L6-v2",
-            huggingfacehub_api_token=hf_token
-        )
+        # Uses ChromaDB's built-in ONNX all-MiniLM-L6-v2 (384-dim, no PyTorch, no API credits required)
+        _embedding_model = ChromaONNXEmbeddings()
     return _embedding_model
 
 
