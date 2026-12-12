@@ -64,6 +64,7 @@ def get_messages(chat_id):
         {
             "role": m["role"],
             "content": m["content"],
+            "sources": m.get("sources", []),
             "created_at": m["created_at"].isoformat()
         }
         for m in messages

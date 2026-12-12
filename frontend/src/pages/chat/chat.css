@@ -30,3 +30,42 @@ body {
 .botMsg{
     border-radius: 0px 15px 15px 15px;
 }
+
+.rag-prose h1,
+.rag-prose h2,
+.rag-prose h3,
+.rag-prose h4 {
+    color: #f3f4f6;
+    font-weight: 600;
+    margin-top: 1.1em;
+    margin-bottom: 0.45em;
+}
+
+.rag-prose > *:first-child {
+    margin-top: 0;
+}
+
+.rag-prose > *:last-child {
+    margin-bottom: 0;
+}
+
+.rag-prose p {
+    margin-top: 0.55em;
+    margin-bottom: 0.55em;
+}
+
+.rag-prose ul,
+.rag-prose ol {
+    margin-top: 0.5em;
+    margin-bottom: 0.7em;
+    padding-left: 1.35em;
+}
+
+.rag-prose li {
+    margin-top: 0.25em;
+    margin-bottom: 0.25em;
+}
+
+.rag-prose strong {
+    color: #f3f4f6;
+}

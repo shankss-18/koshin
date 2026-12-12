@@ -34,16 +34,16 @@ def query(chat_id):
             db.messages.find({"chat_id": chat_id}).sort("created_at", -1).limit(12)
         )
         past_messages.reverse()
-        chat_history = [f"{m['role']}: {m['content']}\n" for m in past_messages]
+        chat_history = [{"role": m["role"], "content": m["content"]} for m in past_messages]
 
-        answer, _time_taken = askQuery(user_query, chat_history, vector_store)
+        answer, _time_taken, sources = askQuery(user_query, chat_history, vector_store)
 
         now = datetime.now(timezone.utc)
         db.messages.insert_many([
             {"chat_id": chat_id, "role": "user", "content": user_query, "created_at": now},
-            {"chat_id": chat_id, "role": "assistant", "content": answer, "created_at": now}
+            {"chat_id": chat_id, "role": "assistant", "content": answer, "sources": sources, "created_at": now}
         ])
-        return jsonify({"answer": answer}), 200
+        return jsonify({"answer": answer, "sources": sources}), 200
     except Exception as e:
         print(e)
         return jsonify({"error": str(e)}), 500

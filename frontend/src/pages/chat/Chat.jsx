@@ -2,9 +2,98 @@ import { useEffect, useRef, useState } from 'react'
 import './chat.css'
 import docImage from './icons/doc-icon.png'
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { useNavigate, useParams } from 'react-router-dom'
 import API_BASE from '../../config'
 import authFetch from '../../authFetch'
+
+const STARTER_PROMPTS = [
+  'Summarize the key points from these documents',
+  'What are the main takeaways or findings?',
+  'List all important skills, terms, or metrics mentioned',
+]
+
+const sanitizeMarkdown = (text) => {
+  if (!text) return ''
+  // Remove leading horizontal rules and convert stray HTML <br> tags into clean Markdown
+  const withoutLeadingHr = text.trim().replace(/^\s*(?:---|\*\*\*)\s*\n+/, '')
+  return withoutLeadingHr
+    .split('\n')
+    .map((line) => {
+      if (line.trimStart().startsWith('|')) {
+        return line.replace(/<br\s*\/?>/gi, '; ')
+      }
+      return line.replace(/<br\s*\/?>/gi, '\n')
+    })
+    .join('\n')
+}
+
+const markdownComponents = {
+  table: ({ children }) => (
+    <div className="my-4 w-full overflow-x-auto rounded-xl border border-[#262B36] bg-[#12151B]">
+      <table className="w-full border-collapse text-left text-[12px] sm:text-[13px]">
+        {children}
+      </table>
+    </div>
+  ),
+  thead: ({ children }) => (
+    <thead className="bg-[#171A21] border-b border-[#262B36] text-gray-200">
+      {children}
+    </thead>
+  ),
+  tbody: ({ children }) => (
+    <tbody className="divide-y divide-[#1E222B] text-gray-300">
+      {children}
+    </tbody>
+  ),
+  tr: ({ children }) => (
+    <tr className="hover:bg-[#171A21]/60 transition-colors">
+      {children}
+    </tr>
+  ),
+  th: ({ children }) => (
+    <th className="px-3.5 py-2.5 font-semibold text-gray-100 whitespace-nowrap">
+      {children}
+    </th>
+  ),
+  td: ({ children }) => (
+    <td className="px-3.5 py-2.5 align-top leading-relaxed">
+      {children}
+    </td>
+  ),
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-[#d98c4a] underline decoration-[#d98c4a]/50 hover:decoration-[#d98c4a] transition-colors"
+    >
+      {children}
+    </a>
+  ),
+  blockquote: ({ children }) => (
+    <blockquote className="my-3 border-l-2 border-[#d98c4a] bg-[#14171F] pl-3.5 pr-3 py-2 rounded-r-lg text-gray-300">
+      {children}
+    </blockquote>
+  ),
+  pre: ({ children }) => (
+    <pre className="my-3 overflow-x-auto rounded-xl border border-[#262B36] bg-[#12151B] p-3.5 text-xs leading-relaxed text-gray-200">
+      {children}
+    </pre>
+  ),
+  code: ({ className, children, ...props }) => {
+    const isBlock = Boolean(className)
+    if (isBlock) {
+      return <code className={className} {...props}>{children}</code>
+    }
+    return (
+      <code className="rounded-md bg-[#1B1F29] px-1.5 py-0.5 text-[12px] text-[#e8a05f] font-mono" {...props}>
+        {children}
+      </code>
+    )
+  },
+  hr: () => <hr className="my-4 border-[#262B36]" />,
+}
 
 const pairMessages = (messages) => {
   const paired = []
@@ -17,7 +106,7 @@ const pairMessages = (messages) => {
         id: `msg-${i}`,
         user: current.content || '',
         bot: next?.role === 'assistant' ? next.content || '' : '',
-        source: [],
+        source: next?.role === 'assistant' && Array.isArray(next.sources) ? next.sources : [],
       })
       i += next?.role === 'assistant' ? 2 : 1
     } else {
@@ -25,7 +114,7 @@ const pairMessages = (messages) => {
         id: `msg-${i}`,
         user: null,
         bot: current?.content || '',
-        source: [],
+        source: Array.isArray(current?.sources) ? current.sources : [],
       })
       i += 1
     }
@@ -50,6 +139,7 @@ const Chat = () => {
   const [uploading, setUploading] = useState(false)
   const [sending, setSending] = useState(false)
   const [uploadErrorState, setUploadErrorState] = useState(null)
+  const [copiedId, setCopiedId] = useState(null)
 
   const loadingMessages = loadedChatId !== chatId
   const editingTitle = editingChatId === chatId
@@ -58,6 +148,8 @@ const Chat = () => {
 
   const inputBarRef = useRef(null)
   const chatEndRef = useRef(null)
+  const fileInputRef = useRef(null)
+  const nextMsgIdRef = useRef(0)
 
   useEffect(() => {
     let active = true
@@ -240,7 +332,8 @@ const Chat = () => {
     const trimmed = userInput.trim()
     if (!trimmed || sending || uploading) return
 
-    const msgId = `local-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    nextMsgIdRef.current += 1
+    const msgId = `local-${nextMsgIdRef.current}`
     const newChat = {
       id: msgId,
       user: trimmed,
@@ -282,7 +375,9 @@ const Chat = () => {
       }
 
       setChatHistory(prev => prev.map(chat =>
-        chat.id === msgId ? { ...chat, bot: data.answer || '' } : chat
+        chat.id === msgId
+          ? { ...chat, bot: data.answer || '', source: Array.isArray(data.sources) ? data.sources : [] }
+          : chat
       ))
     } catch (err) {
       console.log(err)
@@ -293,6 +388,16 @@ const Chat = () => {
       ))
     } finally {
       setSending(false)
+    }
+  }
+
+  const handleCopyResponse = async (id, text) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedId(id)
+      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800)
+    } catch (err) {
+      console.log(err)
     }
   }
 
@@ -484,7 +589,7 @@ const Chat = () => {
             <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" strokeLinecap="round" strokeLinejoin="round"/>
             </svg>
-            <input type="file" hidden multiple accept='.pdf' disabled={uploading} onChange={handleFileChange}/>
+            <input ref={fileInputRef} type="file" hidden multiple accept='.pdf' disabled={uploading} onChange={handleFileChange}/>
             <span className='hidden sm:inline'>{chatInfo.has_documents ? 'Replace' : 'Attach'} docs</span>
             <span className='sm:hidden'>{chatInfo.has_documents ? 'Replace' : 'Attach'}</span>
           </label>
@@ -513,31 +618,50 @@ const Chat = () => {
             {visibleHistory.map((ech) => (
               <div className='flex flex-col mb-6 sm:mb-8' key={ech.id}>
                 {ech.user !== null && (
-                  <p className='bg-[#2A2E38] px-3 sm:px-4 py-2.5 rounded-2xl text-gray-200 text-[13px] sm:text-[14px] self-end mb-4 max-w-[85%] sm:max-w-xl'>{ech.user}</p>
+                  <p className='bg-[#2A2E38] px-3.5 sm:px-4 py-2.5 rounded-2xl text-gray-100 text-[13px] sm:text-[14px] self-end mb-4 max-w-[85%] sm:max-w-xl leading-relaxed whitespace-pre-wrap'>{ech.user}</p>
                 )}
-                <div>
-                  <div className={`text-[13px] sm:text-[14px] self-start prose prose-invert prose-sm max-w-none leading-relaxed ${ech.isError ? 'text-red-400' : 'text-gray-300'}`}>
+                <div className='group/msg'>
+                  <div className={`text-[13px] sm:text-[14px] self-start prose prose-invert prose-sm max-w-none leading-relaxed rag-prose ${ech.isError ? 'text-red-400' : 'text-gray-300'}`}>
                     {ech.bot === null ? (
-                      <div className='flex gap-1.5 py-2'>
-                        <span className='w-1.5 h-1.5 bg-gray-500 rounded-full animate-bounce [animation-delay:-0.3s]'></span>
-                        <span className='w-1.5 h-1.5 bg-gray-500 rounded-full animate-bounce [animation-delay:-0.15s]'></span>
-                        <span className='w-1.5 h-1.5 bg-gray-500 rounded-full animate-bounce'></span>
+                      <div className='flex items-center gap-2 py-2 text-xs text-gray-500'>
+                        <div className='flex gap-1.5'>
+                          <span className='w-1.5 h-1.5 bg-[#d98c4a] rounded-full animate-bounce [animation-delay:-0.3s]'></span>
+                          <span className='w-1.5 h-1.5 bg-[#d98c4a] rounded-full animate-bounce [animation-delay:-0.15s]'></span>
+                          <span className='w-1.5 h-1.5 bg-[#d98c4a] rounded-full animate-bounce'></span>
+                        </div>
+                        <span>Searching documents...</span>
                       </div>
                     ) : (
-                      <ReactMarkdown>{ech.bot}</ReactMarkdown>
+                      <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                        {sanitizeMarkdown(ech.bot)}
+                      </ReactMarkdown>
                     )}
                   </div>
 
-                  {ech.source?.length > 0 && (
-                    <div className='flex flex-wrap justify-start gap-2 mt-2'>
-                      {ech.source.map((source, idx) => (
-                        <div key={idx} className='flex bg-[#20242E] border-[#262B36] border border-opacity-50 px-3 py-1 rounded-xl'>
-                          <p className='text-gray-200 text-[10px] font-medium flex items-center'>
-                            <img src={docImage} alt="" className="mr-1 text-white h-4 w-4" />
-                            {source.file}<span className='ml-1 mr-1 text-gray-500'>p.{source.page}</span> <span className='text-[#d98c4a]'>{source.score}</span>
-                          </p>
-                        </div>
-                      ))}
+                  {ech.bot !== null && !ech.isError && (
+                    <div className='flex flex-wrap items-center justify-between gap-2 mt-3 pt-2 border-t border-[#181B23]'>
+                      <div className='flex flex-wrap justify-start gap-1.5'>
+                        {ech.source?.map((source, idx) => (
+                          <div key={idx} className='flex items-center gap-1.5 bg-[#151821] border border-[#262B36] px-2.5 py-1 rounded-lg'>
+                            <img src={docImage} alt="" className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                            <span className='text-gray-200 text-[11px] font-medium max-w-[160px] truncate'>{source.file}</span>
+                            <span className='text-gray-500 text-[11px]'>p.{source.page}</span>
+                            {typeof source.score === 'number' && source.score > 0 && (
+                              <span className='text-[#d98c4a] text-[10px] font-medium bg-[#d98c4a]/10 px-1.5 py-0.5 rounded'>
+                                {Math.round(source.score * 100)}%
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      <button
+                        type='button'
+                        onClick={() => handleCopyResponse(ech.id, ech.bot)}
+                        className='text-[11px] text-gray-500 hover:text-gray-200 px-2 py-1 rounded-md hover:bg-[#1A1E28] transition-colors cursor-pointer shrink-0'
+                        title='Copy answer'
+                      >
+                        {copiedId === ech.id ? 'Copied' : 'Copy'}
+                      </button>
                     </div>
                   )}
                 </div>
@@ -559,8 +683,43 @@ const Chat = () => {
 
         {!uploading && !loadingMessages && visibleHistory.length === 0 && (
           <div className='flex-1 flex flex-col justify-center items-center w-full px-6 text-center' style={{paddingBottom: `calc(80px + ${inputBarBottom}px)`}}>
-            <h2 className='text-lg sm:text-xl text-[#e9e9e9] font-medium mb-3'>Ask your document anything</h2>
-            <p className='text-sm max-w-sm sm:max-w-md font-normal tracking-wide text-gray-500'>Attach a PDF above, then ask a question. Answers are grounded only in what's in the document.</p>
+            {chatInfo.has_documents && chatInfo.files?.length > 0 ? (
+              <>
+                <span className='text-[11px] font-medium tracking-wider uppercase text-[#d98c4a] bg-[#d98c4a]/10 border border-[#d98c4a]/25 px-3 py-1 rounded-full mb-4'>
+                  Documents ready
+                </span>
+                <h2 className='text-lg sm:text-xl text-[#e9e9e9] font-medium mb-2'>Ask anything about your docs</h2>
+                <p className='text-xs sm:text-sm max-w-md text-gray-500 mb-5 truncate'>
+                  Grounded in: <span className='text-gray-300'>{chatInfo.files.join(', ')}</span>
+                </p>
+                <div className='flex flex-wrap justify-center gap-2 max-w-xl'>
+                  {STARTER_PROMPTS.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type='button'
+                      onClick={() => sendMsg(prompt)}
+                      className='text-xs text-gray-300 hover:text-white bg-[#14171F] hover:bg-[#1B1F29] border border-[#262B36] hover:border-[#d98c4a]/50 rounded-xl px-3.5 py-2 transition-colors cursor-pointer'
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <h2 className='text-lg sm:text-xl text-[#e9e9e9] font-medium mb-3'>Ask your document anything</h2>
+                <p className='text-sm max-w-sm sm:max-w-md font-normal tracking-wide text-gray-500 mb-5'>
+                  Attach one or more PDFs, then ask questions. Answers are grounded strictly in your uploaded documents with page citations.
+                </p>
+                <button
+                  type='button'
+                  onClick={() => fileInputRef.current?.click()}
+                  className='text-xs font-medium text-[#0B0D11] bg-[#d98c4a] hover:bg-[#c97d3c] rounded-xl px-4 py-2.5 transition-colors cursor-pointer'
+                >
+                  Attach PDF documents
+                </button>
+              </>
+            )}
           </div>
         )}
 
@@ -593,7 +752,7 @@ const Chat = () => {
               type="text"
               disabled={uploading || sending}
               className='flex-1 bg-transparent outline-none text-gray-200 text-sm placeholder-gray-500 py-2.5 leading-normal min-w-0 disabled:opacity-50'
-              placeholder='Message Koshin...'
+              placeholder={chatInfo.has_documents ? 'Ask a question about your documents...' : 'Attach a PDF above to start chatting...'}
               onChange={(e)=> setUserquery(e.target.value)}
               value={userQuery}
               onKeyDown={(e)=> e.key === 'Enter' && !uploading && !sending && userQuery.trim() && sendMsg(userQuery)}
