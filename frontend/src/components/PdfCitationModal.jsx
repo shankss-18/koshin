@@ -89,6 +89,7 @@ const PdfCitationModal = ({ chatId, citation, onClose }) => {
     if (!hasFile) return
     let cancelled = false
     let loadedDoc = null
+    let loadingTask = null
 
     const loadPdf = async () => {
       setLoadingPdf(true)
@@ -99,8 +100,8 @@ const PdfCitationModal = ({ chatId, citation, onClose }) => {
           throw new Error('Could not load PDF document.')
         }
         const buffer = await res.arrayBuffer()
-        const task = pdfjsLib.getDocument({ data: buffer })
-        loadedDoc = await task.promise
+        loadingTask = pdfjsLib.getDocument({ data: buffer })
+        loadedDoc = await loadingTask.promise
         if (!cancelled) {
           setPdfDoc(loadedDoc)
           setNumPages(loadedDoc.numPages)
@@ -120,8 +121,16 @@ const PdfCitationModal = ({ chatId, citation, onClose }) => {
     loadPdf()
     return () => {
       cancelled = true
-      if (loadedDoc) {
-        loadedDoc.destroy().catch(() => {})
+      try {
+        if (typeof loadedDoc?.destroy === 'function') {
+          Promise.resolve(loadedDoc.destroy()).catch(() => {})
+        } else if (typeof loadingTask?.destroy === 'function') {
+          Promise.resolve(loadingTask.destroy()).catch(() => {})
+        } else if (typeof loadedDoc?.cleanup === 'function') {
+          loadedDoc.cleanup()
+        }
+      } catch {
+        // Ignore pdf.js teardown errors on unmount
       }
     }
   }, [chatId, citation?.file_id, citation?.page, hasFile])
