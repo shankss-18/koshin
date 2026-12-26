@@ -3,7 +3,7 @@ from pymongo import MongoClient, ASCENDING, DESCENDING, TEXT
 from dotenv import load_dotenv
 import os
 
-load_dotenv()
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 uri = os.getenv("MONGO_URL")
 db_name = os.getenv("MONGO_DB_NAME", "ragchatbot")

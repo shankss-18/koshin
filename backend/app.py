@@ -12,7 +12,7 @@ from auth import auth_bp
 from chats import chats_bp
 from claims import claims_bp
 
-load_dotenv()
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 
 def parse_allowed_origins(raw_origins):
