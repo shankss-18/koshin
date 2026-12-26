@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm'
 import { useNavigate, useParams } from 'react-router-dom'
 import API_BASE from '../../config'
 import authFetch from '../../authFetch'
+import PdfCitationModal from '../../components/PdfCitationModal'
 
 const STARTER_PROMPTS = [
   'Summarize the key points from these documents',
@@ -28,7 +29,19 @@ const sanitizeMarkdown = (text) => {
     .join('\n')
 }
 
-const markdownComponents = {
+const linkifyCitations = (text, sources) => {
+  if (!text || !Array.isArray(sources) || sources.length === 0) return text
+  const validNums = new Set(sources.map((s) => s.citation_num).filter(Boolean))
+  return text.replace(/\[(\d+)\](?!\()/g, (full, numStr) => {
+    const num = Number(numStr)
+    if (validNums.has(num)) {
+      return `[${num}](#citation-${num})`
+    }
+    return full
+  })
+}
+
+const createMarkdownComponents = (sources, onCitationClick) => ({
   table: ({ children }) => (
     <div className="my-4 w-full overflow-x-auto rounded-xl border border-[#262B36] bg-[#12151B]">
       <table className="w-full border-collapse text-left text-[12px] sm:text-[13px]">
@@ -61,16 +74,36 @@ const markdownComponents = {
       {children}
     </td>
   ),
-  a: ({ href, children }) => (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="text-[#d98c4a] underline decoration-[#d98c4a]/50 hover:decoration-[#d98c4a] transition-colors"
-    >
-      {children}
-    </a>
-  ),
+  a: ({ href, children }) => {
+    if (href && href.startsWith('#citation-')) {
+      const citNum = Number(href.replace('#citation-', ''))
+      const matched = (sources || []).find((s) => s.citation_num === citNum)
+      return (
+        <button
+          type="button"
+          onClick={() => matched && onCitationClick(matched)}
+          title={matched ? `${matched.file || 'Unknown'} p.${matched.page || '?'} (${matched.verified ? 'Verified' : 'Unverified'})` : 'Citation'}
+          className={`inline-flex items-center justify-center mx-0.5 px-1.5 py-0.2 rounded text-[11px] font-semibold align-baseline border transition-colors ${
+            matched?.verified
+              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25 cursor-pointer'
+              : 'bg-amber-500/15 text-amber-300 border-amber-500/35 hover:bg-amber-500/25 cursor-pointer'
+          }`}
+        >
+          [{citNum}]
+        </button>
+      )
+    }
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-[#d98c4a] underline decoration-[#d98c4a]/50 hover:decoration-[#d98c4a] transition-colors"
+      >
+        {children}
+      </a>
+    )
+  },
   blockquote: ({ children }) => (
     <blockquote className="my-3 border-l-2 border-[#d98c4a] bg-[#14171F] pl-3.5 pr-3 py-2 rounded-r-lg text-gray-300">
       {children}
@@ -93,7 +126,7 @@ const markdownComponents = {
     )
   },
   hr: () => <hr className="my-4 border-[#262B36]" />,
-}
+})
 
 const pairMessages = (messages) => {
   const paired = []
@@ -137,19 +170,36 @@ const Chat = () => {
   const [editingChatId, setEditingChatId] = useState(null)
   const [titleInput, setTitleInput] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [uploadStatus, setUploadStatus] = useState('')
   const [sending, setSending] = useState(false)
   const [uploadErrorState, setUploadErrorState] = useState(null)
+  const [dismissedWarningChatId, setDismissedWarningChatId] = useState(null)
   const [copiedId, setCopiedId] = useState(null)
+  const [activeCitation, setActiveCitation] = useState(null)
+  const [activeMode, setActiveMode] = useState('qa')
+  const [claimDraft, setClaimDraft] = useState('')
+  const [checkingClaims, setCheckingClaims] = useState(false)
+  const [claimError, setClaimError] = useState('')
+  const [claimReports, setClaimReports] = useState([])
 
   const loadingMessages = loadedChatId !== chatId
   const editingTitle = editingChatId === chatId
   const uploadError = uploadErrorState?.chatId === chatId ? uploadErrorState.message : ''
+  const ocrWarnings = (chatInfo.files || [])
+    .filter((f) => typeof f === 'object' && f?.low_confidence && f?.ocr_warning)
+    .map((f) => `${f.filename}: ${f.ocr_warning}`)
+  const showOcrWarning = ocrWarnings.length > 0 && dismissedWarningChatId !== chatId
   const visibleHistory = loadingMessages ? [] : chatHistory
 
   const inputBarRef = useRef(null)
   const chatEndRef = useRef(null)
   const fileInputRef = useRef(null)
   const nextMsgIdRef = useRef(0)
+  const activeChatIdRef = useRef(chatId)
+
+  useEffect(() => {
+    activeChatIdRef.current = chatId
+  }, [chatId])
 
   useEffect(() => {
     let active = true
@@ -231,6 +281,60 @@ const Chat = () => {
     return () => { active = false }
   }, [chatId])
 
+  const refreshChatInfo = async (targetChatId) => {
+    const res = await authFetch(`${API_BASE}/chats/${targetChatId}`)
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && activeChatIdRef.current === targetChatId) {
+      setChatInfo(data)
+    }
+    return { res, data }
+  }
+
+  const pollUploadJob = async (targetChatId, jobId) => {
+    setUploading(true)
+    setUploadStatus('queued')
+    try {
+      while (activeChatIdRef.current === targetChatId) {
+        const res = await authFetch(`${API_BASE}/chats/${targetChatId}/upload/${jobId}`)
+        if (res.status === 401) {
+          localStorage.removeItem('access_token')
+          navigate('/login')
+          return
+        }
+        const job = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          setUploadErrorState({ chatId: targetChatId, message: job.error || 'Failed to check upload status.' })
+          return
+        }
+
+        const status = job.status || 'processing'
+        setUploadStatus(status)
+
+        if (status === 'ready') {
+          setDismissedWarningChatId(null)
+          await refreshChatInfo(targetChatId)
+          return
+        }
+        if (status === 'failed') {
+          setUploadErrorState({ chatId: targetChatId, message: job.error || 'Failed to process uploaded PDF(s).' })
+          return
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+      }
+    } catch (err) {
+      console.log(err)
+      if (activeChatIdRef.current === targetChatId) {
+        setUploadErrorState({ chatId: targetChatId, message: 'Lost connection while processing documents.' })
+      }
+    } finally {
+      if (activeChatIdRef.current === targetChatId) {
+        setUploading(false)
+        setUploadStatus('')
+      }
+    }
+  }
+
   useEffect(() => {
     let active = true
     const fetchChatInfo = async () => {
@@ -239,12 +343,33 @@ const Chat = () => {
         const data = await res.json()
         if (active && res.ok) {
           setChatInfo(data)
+          if (Array.isArray(data.active_jobs) && data.active_jobs.length > 0) {
+            pollUploadJob(chatId, data.active_jobs[0].job_id)
+          }
         }
       } catch (err) {
         console.log(err)
       }
     }
     fetchChatInfo()
+    return () => { active = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatId])
+
+  useEffect(() => {
+    let active = true
+    const fetchClaimChecks = async () => {
+      try {
+        const res = await authFetch(`${API_BASE}/chats/${chatId}/claim-checks`)
+        const data = await res.json().catch(() => [])
+        if (active && res.ok && Array.isArray(data)) {
+          setClaimReports(data)
+        }
+      } catch (err) {
+        console.log(err)
+      }
+    }
+    fetchClaimChecks()
     return () => { active = false }
   }, [chatId])
 
@@ -411,12 +536,14 @@ const Chat = () => {
   const uploadFiles = async (selectedFiles) => {
     setUploadErrorState(null)
     setUploading(true)
+    setUploadStatus('queued')
 
+    const targetChatId = chatId
     const formData = new FormData()
     selectedFiles.forEach(file => formData.append('files', file))
 
     try {
-      const response = await authFetch(`${API_BASE}/chats/${chatId}/upload`, {
+      const response = await authFetch(`${API_BASE}/chats/${targetChatId}/upload`, {
         method: 'POST',
         body: formData,
       })
@@ -429,20 +556,88 @@ const Chat = () => {
 
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        setUploadErrorState({ chatId, message: data.error || data.message || 'Failed to upload documents.' })
+        setUploadErrorState({ chatId: targetChatId, message: data.error || data.message || 'Failed to upload documents.' })
+        setUploading(false)
+        setUploadStatus('')
         return
       }
 
-      setChatInfo(prev => ({
-        ...prev,
-        has_documents: true,
-        files: data.files || selectedFiles.map(f => f.name)
-      }))
+      if (response.status === 202 && data.job_id) {
+        await pollUploadJob(targetChatId, data.job_id)
+        return
+      }
+
+      await refreshChatInfo(targetChatId)
+      setUploading(false)
+      setUploadStatus('')
     } catch (err) {
       console.log(err)
-      setUploadErrorState({ chatId, message: 'Network error while uploading documents. Please try again.' })
-    } finally {
+      setUploadErrorState({ chatId: targetChatId, message: 'Network error while uploading documents. Please try again.' })
       setUploading(false)
+      setUploadStatus('')
+    }
+  }
+
+  const handleDeleteFile = async (fileId, filename) => {
+    if (!fileId) return
+    const confirmed = window.confirm(`Remove "${filename}" from this chat?`)
+    if (!confirmed) return
+
+    setUploadErrorState(null)
+    try {
+      const res = await authFetch(`${API_BASE}/chats/${chatId}/files/${fileId}`, {
+        method: 'DELETE',
+      })
+      if (res.status === 401) {
+        localStorage.removeItem('access_token')
+        navigate('/login')
+        return
+      }
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setUploadErrorState({ chatId, message: data.error || 'Failed to remove file.' })
+        return
+      }
+      setChatInfo((prev) => {
+        const nextFiles = (prev.files || []).filter((f) => (typeof f === 'object' ? f.file_id !== fileId : f !== filename))
+        return { ...prev, files: nextFiles, has_documents: nextFiles.length > 0 }
+      })
+    } catch (err) {
+      console.log(err)
+      setUploadErrorState({ chatId, message: 'Network error while removing file.' })
+    }
+  }
+
+  const handleCheckClaims = async (e) => {
+    e.preventDefault()
+    const trimmed = claimDraft.trim()
+    if (!trimmed || checkingClaims || uploading) return
+
+    setClaimError('')
+    setCheckingClaims(true)
+    try {
+      const res = await authFetch(`${API_BASE}/chats/${chatId}/check-claims`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ draft: trimmed }),
+      })
+      if (res.status === 401) {
+        localStorage.removeItem('access_token')
+        navigate('/login')
+        return
+      }
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setClaimError(data.error || 'Failed to check claims.')
+        return
+      }
+      setClaimReports((prev) => [data, ...prev])
+      setClaimDraft('')
+    } catch (err) {
+      console.log(err)
+      setClaimError('Network error while checking claims.')
+    } finally {
+      setCheckingClaims(false)
     }
   }
 
@@ -581,19 +776,87 @@ const Chat = () => {
                 </h1>
               )}
               {chatInfo.has_documents && chatInfo.files?.length > 0 && (
-                <p className='text-[10px] font-normal tracking-wide text-[#d98c4a] truncate mt-0.5 max-w-[200px] sm:max-w-sm'>{chatInfo.files.join(', ')}</p>
+                <div className='flex flex-wrap items-center gap-1.5 mt-1'>
+                  {chatInfo.files.map((file, idx) => {
+                    const isObj = typeof file === 'object' && file !== null
+                    const fileId = isObj ? file.file_id : null
+                    const fileName = isObj ? file.filename : file
+                    const lowConf = isObj && Boolean(file.low_confidence)
+                    return (
+                      <span
+                        key={fileId || `${fileName}-${idx}`}
+                        title={lowConf ? (file.ocr_warning || 'Low OCR confidence') : fileName}
+                        className={`inline-flex items-center gap-1 text-[10px] font-normal tracking-wide rounded-md px-1.5 py-0.5 max-w-[200px] border ${
+                          lowConf
+                            ? 'text-amber-300 bg-amber-500/10 border-amber-500/35'
+                            : 'text-[#d98c4a] bg-[#d98c4a]/10 border-[#d98c4a]/25'
+                        }`}
+                      >
+                        {lowConf && <span className='shrink-0'>!</span>}
+                        <span className='truncate'>{fileName}</span>
+                        {fileId && (
+                          <button
+                            type='button'
+                            onClick={() => handleDeleteFile(fileId, fileName)}
+                            className='text-[#d98c4a]/70 hover:text-red-400 cursor-pointer shrink-0 leading-none'
+                            title={`Remove ${fileName}`}
+                            aria-label={`Remove ${fileName}`}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </span>
+                    )
+                  })}
+                </div>
               )}
             </div>
           </div>
-          <label className={`flex items-center gap-1.5 text-gray-400 text-xs font-medium tracking-wide transition-colors border border-[#2A2E38] rounded-lg px-2.5 sm:px-3 py-1.5 shrink-0 whitespace-nowrap ${uploading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:text-white hover:border-[#3A3E48]'}`}>
-            <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-            <input ref={fileInputRef} type="file" hidden multiple accept='.pdf' disabled={uploading} onChange={handleFileChange}/>
-            <span className='hidden sm:inline'>{chatInfo.has_documents ? 'Replace' : 'Attach'} docs</span>
-            <span className='sm:hidden'>{chatInfo.has_documents ? 'Replace' : 'Attach'}</span>
-          </label>
+          <div className='flex items-center gap-2 shrink-0'>
+            <div className='flex items-center rounded-lg border border-[#2A2E38] bg-[#12151B] p-0.5'>
+              <button
+                type='button'
+                onClick={() => setActiveMode('qa')}
+                className={`text-[11px] font-medium px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                  activeMode === 'qa' ? 'bg-[#d98c4a] text-[#0B0D11]' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                Ask Q&amp;A
+              </button>
+              <button
+                type='button'
+                onClick={() => setActiveMode('claims')}
+                className={`text-[11px] font-medium px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                  activeMode === 'claims' ? 'bg-[#d98c4a] text-[#0B0D11]' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                Check Claims
+              </button>
+            </div>
+            <label className={`flex items-center gap-1.5 text-gray-400 text-xs font-medium tracking-wide transition-colors border border-[#2A2E38] rounded-lg px-2.5 sm:px-3 py-1.5 shrink-0 whitespace-nowrap ${uploading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:text-white hover:border-[#3A3E48]'}`}>
+              <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+              <input ref={fileInputRef} type="file" hidden multiple accept='.pdf' disabled={uploading} onChange={handleFileChange}/>
+              <span className='hidden sm:inline'>Add docs</span>
+              <span className='sm:hidden'>Add</span>
+            </label>
+          </div>
         </div>
+
+        {showOcrWarning && (
+          <div className='mx-4 sm:mx-6 mt-3 max-w-3xl self-center w-[calc(100%-2rem)] sm:w-[calc(100%-3rem)] bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2 text-xs text-amber-300 flex items-center justify-between gap-2'>
+            <span>{ocrWarnings.join(' | ')}</span>
+            <button
+              type='button'
+              className='text-amber-200 hover:text-white shrink-0'
+              onClick={() => setDismissedWarningChatId(chatId)}
+              aria-label='Dismiss OCR warning'
+            >
+              ✕
+            </button>
+          </div>
+        )}
 
         {uploadError && (
           <div className='mx-4 sm:mx-6 mt-3 max-w-3xl self-center w-[calc(100%-2rem)] sm:w-[calc(100%-3rem)] bg-red-500/10 border border-red-500/25 rounded-xl px-4 py-2 text-xs text-red-400 flex items-center justify-between gap-2'>
@@ -609,8 +872,142 @@ const Chat = () => {
           </div>
         )}
 
+        {/* Claim Checking Mode */}
+        {!uploading && activeMode === 'claims' && (
+          <div className='flex-1 overflow-y-auto px-4 sm:px-6 py-6 max-w-3xl mx-auto w-full'>
+            <form onSubmit={handleCheckClaims} className='bg-[#12151B] border border-[#262B36] rounded-2xl p-4 sm:p-5 mb-6'>
+              <h2 className='text-sm sm:text-base font-medium text-white mb-1'>Draft Claim Verification</h2>
+              <p className='text-xs text-gray-400 mb-3'>
+                Paste a draft below. Koshin splits it into single claims, checks numbers and dates in code, and labels each Supported, Contradicted, or Not found.
+              </p>
+              <textarea
+                rows={4}
+                disabled={checkingClaims || !chatInfo.has_documents}
+                value={claimDraft}
+                onChange={(e) => setClaimDraft(e.target.value)}
+                placeholder={chatInfo.has_documents ? 'Paste your draft paragraph or bullet points here...' : 'Attach a PDF above before checking claims...'}
+                className='w-full bg-[#171A21] border border-[#2A2E38] focus:border-[#d98c4a] outline-none rounded-xl p-3 text-sm text-gray-200 placeholder-gray-500 resize-y disabled:opacity-50'
+              />
+              {claimError && (
+                <p className='mt-2 text-xs text-red-400'>{claimError}</p>
+              )}
+              <div className='flex justify-end mt-3'>
+                <button
+                  type='submit'
+                  disabled={checkingClaims || !chatInfo.has_documents || !claimDraft.trim()}
+                  className='bg-[#d98c4a] hover:bg-[#c97d3c] disabled:bg-[#2a2d35] disabled:text-gray-500 text-[#0B0D11] text-xs font-semibold px-4 py-2 rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed'
+                >
+                  {checkingClaims ? 'Verifying claims...' : 'Check Claims'}
+                </button>
+              </div>
+            </form>
+
+            {claimReports.length === 0 && (
+              <p className='text-center text-xs text-gray-500 py-6'>
+                No claim checks run in this chat yet.
+              </p>
+            )}
+
+            <div className='flex flex-col gap-5'>
+              {claimReports.map((report, rIdx) => (
+                <div key={report.check_id || rIdx} className='bg-[#12151B] border border-[#262B36] rounded-2xl p-4 sm:p-5'>
+                  <div className='flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[#1E222B]'>
+                    <span className='text-xs font-medium text-gray-300'>
+                      Claim Report ({report.summary?.total ?? report.claims?.length ?? 0} claims)
+                    </span>
+                    <div className='flex flex-wrap gap-1.5 text-[11px]'>
+                      <span className='px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'>
+                        {report.summary?.Supported ?? 0} Supported
+                      </span>
+                      <span className='px-2 py-0.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30'>
+                        {report.summary?.Contradicted ?? 0} Contradicted
+                      </span>
+                      <span className='px-2 py-0.5 rounded-full bg-gray-500/15 text-gray-300 border border-gray-500/30'>
+                        {report.summary?.['Not found'] ?? 0} Not found
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className='flex flex-col gap-3'>
+                    {(report.claims || []).map((item, cIdx) => {
+                      const labelStyle =
+                        item.label === 'Supported'
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                          : item.label === 'Contradicted'
+                            ? 'bg-red-500/15 text-red-300 border-red-500/35'
+                            : 'bg-gray-500/15 text-gray-300 border-gray-500/35'
+                      const numStatus = item.numeric_date_check?.status
+                      return (
+                        <div key={cIdx} className='bg-[#171A21] border border-[#242834] rounded-xl p-3.5'>
+                          <div className='flex items-start justify-between gap-2 mb-1.5'>
+                            <p className='text-sm text-gray-100 font-medium leading-snug'>{item.claim}</p>
+                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${labelStyle}`}>
+                              {item.label}
+                            </span>
+                          </div>
+                          {item.explanation && (
+                            <p className='text-xs text-gray-400 leading-relaxed mb-2'>{item.explanation}</p>
+                          )}
+                          {numStatus && numStatus !== 'not_applicable' && (
+                            <div className='mb-2'>
+                              <span
+                                className={`inline-block text-[10px] px-2 py-0.5 rounded border ${
+                                  numStatus === 'passed'
+                                    ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/25'
+                                    : numStatus === 'mismatch'
+                                      ? 'text-red-300 bg-red-500/10 border-red-500/25'
+                                      : 'text-amber-300 bg-amber-500/10 border-amber-500/25'
+                                }`}
+                              >
+                                {numStatus === 'passed'
+                                  ? 'Numbers & dates verified in code'
+                                  : numStatus === 'mismatch'
+                                    ? `Numeric/date mismatch: ${(item.numeric_date_check?.mismatches || []).join('; ')}`
+                                    : `Numbers/dates unconfirmed: ${(item.numeric_date_check?.mismatches || []).join('; ')}`}
+                              </span>
+                            </div>
+                          )}
+                          {Array.isArray(item.evidence) && item.evidence.length > 0 && (
+                            <div className='flex flex-wrap gap-1.5 mt-1'>
+                              {item.evidence.map((ev, eIdx) => {
+                                const canOpen = Boolean(ev.file_id && ev.page)
+                                return (
+                                  <button
+                                    key={eIdx}
+                                    type='button'
+                                    disabled={!canOpen}
+                                    onClick={() => canOpen && setActiveCitation(ev)}
+                                    title={ev.quote ? `"${ev.quote}"` : undefined}
+                                    className={`flex items-center gap-1.5 bg-[#12151B] border border-[#262B36] px-2.5 py-1 rounded-lg text-[11px] ${
+                                      canOpen ? 'hover:border-[#d98c4a]/60 cursor-pointer' : 'opacity-80 cursor-default'
+                                    }`}
+                                  >
+                                    <span className='text-gray-200 truncate max-w-[140px]'>{ev.file || 'Unknown'}</span>
+                                    {ev.page && <span className='text-gray-500'>p.{ev.page}</span>}
+                                    <span
+                                      className={`text-[10px] px-1.5 py-0.5 rounded ${
+                                        ev.verified ? 'text-emerald-300 bg-emerald-500/15' : 'text-amber-300 bg-amber-500/15'
+                                      }`}
+                                    >
+                                      {ev.verified ? 'Verified' : 'Unverified'}
+                                    </span>
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Chat messages */}
-        {!uploading && visibleHistory.length > 0 && (
+        {!uploading && activeMode === 'qa' && visibleHistory.length > 0 && (
           <div
             className='flex-1 flex flex-col justify-start px-4 sm:px-6 py-6 sm:py-8 overflow-y-auto max-w-3xl mx-auto w-full'
             style={{ WebkitOverflowScrolling: 'touch', paddingBottom: `calc(80px + ${inputBarBottom}px)` }}
@@ -632,8 +1029,13 @@ const Chat = () => {
                         <span>Searching documents...</span>
                       </div>
                     ) : (
-                      <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                        {sanitizeMarkdown(ech.bot)}
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={createMarkdownComponents(ech.source, (cit) => {
+                          if (cit?.file_id) setActiveCitation(cit)
+                        })}
+                      >
+                        {linkifyCitations(sanitizeMarkdown(ech.bot), ech.source)}
                       </ReactMarkdown>
                     )}
                   </div>
@@ -641,18 +1043,42 @@ const Chat = () => {
                   {ech.bot !== null && !ech.isError && (
                     <div className='flex flex-wrap items-center justify-between gap-2 mt-3 pt-2 border-t border-[#181B23]'>
                       <div className='flex flex-wrap justify-start gap-1.5'>
-                        {ech.source?.map((source, idx) => (
-                          <div key={idx} className='flex items-center gap-1.5 bg-[#151821] border border-[#262B36] px-2.5 py-1 rounded-lg'>
-                            <img src={docImage} alt="" className="h-3.5 w-3.5 shrink-0 opacity-80" />
-                            <span className='text-gray-200 text-[11px] font-medium max-w-[160px] truncate'>{source.file}</span>
-                            <span className='text-gray-500 text-[11px]'>p.{source.page}</span>
-                            {typeof source.score === 'number' && source.score > 0 && (
-                              <span className='text-[#d98c4a] text-[10px] font-medium bg-[#d98c4a]/10 px-1.5 py-0.5 rounded'>
-                                {Math.round(source.score * 100)}%
+                        {ech.source?.map((source, idx) => {
+                          const isVerified = source.status === 'verified' || source.verified === true
+                          const canOpen = Boolean(source.file_id && source.page)
+                          return (
+                            <button
+                              key={idx}
+                              type='button'
+                              disabled={!canOpen}
+                              onClick={() => canOpen && setActiveCitation(source)}
+                              title={source.quote ? `"${source.quote}"` : undefined}
+                              className={`flex items-center gap-1.5 bg-[#151821] border border-[#262B36] px-2.5 py-1 rounded-lg transition-colors ${
+                                canOpen ? 'hover:border-[#d98c4a]/60 cursor-pointer' : 'opacity-80 cursor-default'
+                              }`}
+                            >
+                              {source.citation_num && (
+                                <span className='text-[10px] font-semibold text-gray-400'>[{source.citation_num}]</span>
+                              )}
+                              <img src={docImage} alt="" className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                              <span className='text-gray-200 text-[11px] font-medium max-w-[160px] truncate'>
+                                {source.file || 'Unknown source'}
                               </span>
-                            )}
-                          </div>
-                        ))}
+                              {source.page && (
+                                <span className='text-gray-500 text-[11px]'>p.{source.page}</span>
+                              )}
+                              <span
+                                className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                                  isVerified
+                                    ? 'text-emerald-300 bg-emerald-500/15'
+                                    : 'text-amber-300 bg-amber-500/15'
+                                }`}
+                              >
+                                {isVerified ? 'Verified' : 'Unverified'}
+                              </span>
+                            </button>
+                          )
+                        })}
                       </div>
                       <button
                         type='button'
@@ -671,7 +1097,7 @@ const Chat = () => {
           </div>
         )}
 
-        {!uploading && loadingMessages && (
+        {!uploading && activeMode === 'qa' && loadingMessages && (
           <div className='flex-1 flex justify-center items-center w-full px-6' style={{paddingBottom: `calc(80px + ${inputBarBottom}px)`}}>
             <div className='flex gap-1.5'>
               <span className='w-2 h-2 bg-gray-500 rounded-full animate-bounce [animation-delay:-0.3s]'></span>
@@ -681,7 +1107,7 @@ const Chat = () => {
           </div>
         )}
 
-        {!uploading && !loadingMessages && visibleHistory.length === 0 && (
+        {!uploading && activeMode === 'qa' && !loadingMessages && visibleHistory.length === 0 && (
           <div className='flex-1 flex flex-col justify-center items-center w-full px-6 text-center' style={{paddingBottom: `calc(80px + ${inputBarBottom}px)`}}>
             {chatInfo.has_documents && chatInfo.files?.length > 0 ? (
               <>
@@ -690,7 +1116,10 @@ const Chat = () => {
                 </span>
                 <h2 className='text-lg sm:text-xl text-[#e9e9e9] font-medium mb-2'>Ask anything about your docs</h2>
                 <p className='text-xs sm:text-sm max-w-md text-gray-500 mb-5 truncate'>
-                  Grounded in: <span className='text-gray-300'>{chatInfo.files.join(', ')}</span>
+                  Grounded in:{' '}
+                  <span className='text-gray-300'>
+                    {chatInfo.files.map((f) => (typeof f === 'object' ? f.filename : f)).join(', ')}
+                  </span>
                 </p>
                 <div className='flex flex-wrap justify-center gap-2 max-w-xl'>
                   {STARTER_PROMPTS.map((prompt) => (
@@ -730,12 +1159,17 @@ const Chat = () => {
               <span className='w-2 h-2 bg-[#d98c4a] rounded-full animate-bounce [animation-delay:-0.15s]'></span>
               <span className='w-2 h-2 bg-[#d98c4a] rounded-full animate-bounce'></span>
             </div>
-            <h2 className='text-lg sm:text-xl text-[#e9e9e9] font-medium mb-2'>Uploading files...</h2>
-            <p className='text-sm font-normal tracking-wide text-gray-500'>Please wait while we process your documents.</p>
+            <h2 className='text-lg sm:text-xl text-[#e9e9e9] font-medium mb-2'>
+              {uploadStatus === 'queued' ? 'Upload queued...' : 'Processing documents...'}
+            </h2>
+            <p className='text-sm font-normal tracking-wide text-gray-500'>
+              Please wait while your PDFs are indexed.
+            </p>
           </div>
         )}
         
         {/* Footer input — sticky at bottom of chat area, centered within content */}
+        {activeMode === 'qa' && (
         <div
           ref={inputBarRef}
           className='flex w-full justify-center px-4 sm:px-6 bg-[#0B0D11] shrink-0'
@@ -769,8 +1203,16 @@ const Chat = () => {
             </button>
           </div>
         </div>
+        )}
       </div>
 
+      {activeCitation && (
+        <PdfCitationModal
+          chatId={chatId}
+          citation={activeCitation}
+          onClose={() => setActiveCitation(null)}
+        />
+      )}
     </div>
   )
 }

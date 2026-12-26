@@ -1,0 +1,70 @@
+{
+  "documents": [
+    {
+      "filename": "company_policy.pdf",
+      "pages": [
+        {
+          "type": "native",
+          "text": "Koshin Enterprise Refund Policy.\nCustomers may request a full refund within 30 days of purchase if the software fails to meet documented specifications.\nAnnual contracts renew automatically on October 15, 2026 unless cancelled in writing 14 days prior."
+        },
+        {
+          "type": "scanned",
+          "text": "SCANNED ADDENDUM\nA restocking fee of 10% applies to hardware returns.\nEnterprise support hours are 9am to 6pm IST Monday through Friday."
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "qa-native-1",
+      "task": "qa",
+      "query": "How many days do customers have to request a full refund?",
+      "expected_label": "answerable",
+      "expected_file": "company_policy.pdf",
+      "expected_page": 1,
+      "expected_substrings": ["30 days"],
+      "expected_unanswerable": false
+    },
+    {
+      "id": "qa-scanned-1",
+      "task": "qa",
+      "query": "What are the enterprise support hours on the scanned addendum?",
+      "expected_label": "answerable",
+      "expected_file": "company_policy.pdf",
+      "expected_page": 2,
+      "expected_substrings": ["Monday through Friday"],
+      "expected_unanswerable": false
+    },
+    {
+      "id": "qa-unanswerable-1",
+      "task": "qa",
+      "query": "What is the CEO's personal phone number?",
+      "expected_label": "Not found in your documents",
+      "expected_unanswerable": true
+    },
+    {
+      "id": "claim-supported-1",
+      "task": "claim",
+      "claim": "Customers may request a full refund within 30 days of purchase.",
+      "expected_label": "Supported",
+      "expected_file": "company_policy.pdf",
+      "expected_page": 1,
+      "expected_substrings": ["30 days"]
+    },
+    {
+      "id": "claim-contradicted-1",
+      "task": "claim",
+      "claim": "A restocking fee of 25% applies to hardware returns.",
+      "expected_label": "Contradicted",
+      "expected_file": "company_policy.pdf",
+      "expected_page": 2,
+      "expected_substrings": ["10%"]
+    },
+    {
+      "id": "claim-not-found-1",
+      "task": "claim",
+      "claim": "The office headquarters is located in Tokyo.",
+      "expected_label": "Not found"
+    }
+  ]
+}

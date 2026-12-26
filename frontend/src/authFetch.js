@@ -1,7 +1,6 @@
 /**
  * Wrapper around fetch that automatically attaches the JWT token
- * from localStorage as an Authorization header.
- * This solves cross-origin cookie issues between Vercel and Render.
+ * from localStorage as a Bearer Authorization header.
  */
 export default function authFetch(url, options = {}) {
   const token = localStorage.getItem("access_token")
@@ -14,7 +13,6 @@ export default function authFetch(url, options = {}) {
 
   return fetch(url, {
     ...options,
-    credentials: "include",
     headers,
   })
 }

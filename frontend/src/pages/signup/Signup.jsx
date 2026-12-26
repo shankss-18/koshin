@@ -11,8 +11,21 @@ const Signup = () => {
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
 
+  const validatePassword = (value) => {
+    if (value.length < 8) return "Password must be at least 8 characters"
+    if (!/[A-Z]/.test(value)) return "Password must include at least one uppercase letter"
+    if (!/[a-z]/.test(value)) return "Password must include at least one lowercase letter"
+    if (!/\d/.test(value)) return "Password must include at least one number"
+    return ""
+  }
+
   const handleSignUp = async(e) => {
     e.preventDefault()
+    const pwErr = validatePassword(password)
+    if (pwErr) {
+      setError(pwErr)
+      return
+    }
     setError('')
     setLoading(true)
 
@@ -22,7 +35,6 @@ const Signup = () => {
         headers:{
           "Content-Type": "application/json"
         },
-        credentials:'include',
         body: JSON.stringify({
           name,
           email,
@@ -93,11 +105,11 @@ const Signup = () => {
             <label className='field-label' htmlFor="password">Password</label>
             <input
               className='field-input'
-              placeholder='At least 3 characters'
+              placeholder='8+ chars, upper, lower, and number'
               type="password"
               name="password"
               id="password"
-              minLength={3}
+              minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required

@@ -1,128 +1,81 @@
 # Koshin (更)
 
-**Koshin** (*by Zeroprof*) is a full-stack Retrieval-Augmented Generation (RAG) document chatbot. Users can create accounts, organize multiple conversations, upload one or more PDF documents per chat, and ask natural-language questions grounded strictly in their uploaded documents—complete with page-level source citations, relevance match scores, and GitHub-Flavored Markdown rendering.
+**Koshin** (*by Zeroprof*) is a multi-user Retrieval-Augmented Generation (RAG) document Q&A and claim-checking system with verifiable, page-highlighted PDF citations.
 
 - **Live App:** [koshin.vercel.app](https://koshin.vercel.app)
-- **Backend API:** Deployed on Render (`gunicorn` + Flask)
 
 ---
 
 ## Features
 
-- **Document-Grounded RAG Chat:** Answers are generated strictly from retrieved excerpts of user-uploaded PDFs, reducing hallucinations and referencing filenames and page numbers.
-- **Multi-PDF Support & Replacement:** Upload single or multiple PDFs per chat and replace attached documents cleanly at any time.
-- **Zero-Cost Local ONNX Embeddings:** Uses ChromaDB's built-in `all-MiniLM-L6-v2` ONNX Runtime model (384-dimensional vectors) with batched embedding generation—no PyTorch bloat and no paid external embedding API required.
-- **Persistent Knowledge Base Across Ephemeral Restarts:** Stores extracted text chunks, metadata, and packed float32 embeddings in MongoDB (`chunks` collection), automatically rebuilding the local ChromaDB vectorstore on demand after Render restarts or redeploys.
-- **Smart Query Decomposition & Relevance Scoring:** Multi-part questions are broken into focused search queries via `openai/gpt-oss-20b`, ranked using similarity distance conversion, and deduplicated into per-page source citations (`file`, `page`, match `%`).
-- **Rich Markdown & Table Rendering:** Full GitHub-Flavored Markdown (tables, code blocks, blockquotes, lists, links) via `react-markdown` + `remark-gfm`, with copy-to-clipboard support, starter prompts, and mobile-responsive keyboard-aware layout.
-- **JWT + Bcrypt Authentication:** Secure user registration/login with hashed passwords and cross-origin Bearer token + cookie support.
+- **Multi-User Isolation & Security:**
+  - Exact-origin CORS policy (`ALLOWED_ORIGINS`, no wildcard regexes).
+  - Bearer-only JWT authentication (`Authorization: Bearer <token>`) with server-side token revocation on logout (`db.revoked_tokens`), `bcrypt` password hashing, and strong password rules (8+ characters with uppercase, lowercase, and digit).
+  - Every chat, file, page, chunk, message, upload job, and claim-check record is strictly scoped by `user_id` and `chat_id`.
+  - Per-endpoint rate limiting (`Flask-Limiter`), upload size & page limits, safe JSON error responses, and prompt-injection defenses treating PDF text strictly as inert `<document_data>`.
+- **Background PDF Ingestion + GridFS + Tesseract OCR:**
+  - Additive multi-PDF uploads processed asynchronously (`queued` → `processing` → `ready` | `failed`) with single-file deletion.
+  - Original PDFs stored in MongoDB GridFS and streamed securely via ownership-checked endpoints.
+  - Page-by-page extraction via `PyMuPDF`, falling back to **Tesseract OCR** (`pytesseract`) on scanned pages, storing normalized word bounding boxes (`db.pages`) and surfacing low-confidence OCR warnings.
+- **Hybrid Retrieval, Reranking & Verified Citations:**
+  - Follow-up question rewriting using chat history (`openai/gpt-oss-20b`).
+  - Hybrid search combining MongoDB Atlas `$vectorSearch` (with `user_id` + `chat_id` pre-filtering) and BM25 keyword search via Reciprocal Rank Fusion (RRF), followed by semantic + lexical reranking.
+  - Structured JSON answers with verbatim quote verification in Python (`Verified` / `Unverified` badges), `"Not found in your documents"` fallback when evidence is insufficient, numbered inline citations (`[1]`, `[2]`), and an in-app **`pdfjs-dist` PDF viewer** highlighting the exact cited quote on the page.
+- **Draft Claim Checking:**
+  - Paste any draft in **Check Claims** mode to split it into atomic claims, label each `Supported`, `Contradicted`, or `Not found` with verified evidence, and run deterministic Python checks on numbers and dates.
+- **Evaluation Harness:**
+  - CLI evaluation script (`backend/eval.py`) reporting accuracy per label, citation correctness, retrieval hit rate, OCR coverage, and latency (mean / p50 / p95) on labelled JSON/JSONL test suites including scanned pages and unanswerable questions.
 
 ---
 
 ## Tech Stack
 
 ### Frontend (`/frontend`)
-- **Framework:** React 19 + Vite 8
-- **Styling:** Tailwind CSS v4 + `@tailwindcss/typography` + custom CSS
-- **Routing:** `react-router-dom` v7 (`ProtectedRoute` guard + Vercel SPA fallback)
-- **Markdown Rendering:** `react-markdown` v10 + `remark-gfm`
+- **Framework:** React `19.2.7` + Vite `8.1.4`
+- **Styling:** Tailwind CSS `4.3.2` + `@tailwindcss/typography`
+- **Routing & Rendering:** `react-router-dom` `7.18.1`, `react-markdown` `10.1.0`, `remark-gfm` `4.0.1`
+- **PDF Viewer:** `pdfjs-dist` `6.5.438`
 
 ### Backend (`/backend`)
-- **Web Framework:** Python + Flask 3 + Flask-CORS + Gunicorn
-- **Authentication:** `Flask-JWT-Extended` (Bearer header & cookie support) + `bcrypt`
-- **Database:** MongoDB (`pymongo[srv]`, database: `ragchatbot`)
-- **RAG & Document Processing:**
-  - `pypdf` + `langchain-community` (`PyPDFLoader`)
-  - `langchain-text-splitters` (`RecursiveCharacterTextSplitter`)
-  - `chromadb` + `langchain-chroma` (local vector similarity search + ONNX `DefaultEmbeddingFunction`)
-  - `groq` SDK (`openai/gpt-oss-20b` for query decomposition, `openai/gpt-oss-120b` for answer generation)
-
-### Hosting & Integrations
-- **Frontend Hosting:** Vercel (SPA rewrites configured in `frontend/vercel.json`)
-- **Backend Hosting:** Render (`backend/Procfile` running `gunicorn app:app`)
-- **Database Hosting:** MongoDB / MongoDB Atlas (`MONGO_URL`)
-- **LLM Inference:** GroqCloud API (`GROQ_API_KEY`)
+- **API & Security:** Flask `3.1.2`, `flask-cors` `6.0.2`, `Flask-JWT-Extended` `4.7.4`, `Flask-Limiter` `4.1.1`, `bcrypt` `5.0.0`, `gunicorn` `27.0.1`
+- **Database & Storage:** MongoDB Atlas (`pymongo[srv]` `4.17.0`) + GridFS + Atlas Vector Search
+- **PDF & OCR:** `PyMuPDF` `1.27.2`, `pypdf` `6.10.2`, `pytesseract` `0.3.13`, `pillow` `12.1.1`, Tesseract OCR (`tesseract-ocr`)
+- **Embeddings & LLM:** Local ONNX `all-MiniLM-L6-v2` (`onnxruntime` `1.27.0`, `tokenizers` `0.22.2`, `numpy` `2.4.2`), `groq` `0.37.1` (`openai/gpt-oss-20b` & `openai/gpt-oss-120b`)
 
 ---
 
 ## Architecture & Data Flow
 
-### High-Level System Architecture
-
-```text
-+-----------------------+       HTTPS (JWT Bearer)       +---------------------------+
-|   React + Vite SPA    | <----------------------------> |     Flask API (Render)    |
-|   (Vercel Frontend)   |                                |  auth / chats / upload /  |
-+-----------------------+                                |          query            |
-                                                         +-------------+-------------+
-                                                                       |
-                              +----------------------------------------+----------------------------------------+
-                              |                                        |                                        |
-                              v                                        v                                        v
-               +-----------------------------+          +-----------------------------+          +-----------------------------+
-               |     MongoDB (ragchatbot)    |          |   Local ChromaDB Vector     |          |        GroqCloud API        |
-               | - users                     |          |   Store (ONNX MiniLM-L6)    |          | - openai/gpt-oss-20b        |
-               | - chats                     | <------> |   ./vectorstores/<chat_id>  |          | - openai/gpt-oss-120b       |
-               | - messages (with sources)   |  auto-   +-----------------------------+          +-----------------------------+
-               | - chunks (packed float32)   | restore
-               +-----------------------------+
-```
-
-### 1. Authentication Flow
-1. **Signup (`POST /register`):** Validates email/password, checks case-insensitive uniqueness, hashes password with `bcrypt`, and inserts the user into `db.users`.
-2. **Login (`POST /login`):** Verifies credentials via `bcrypt.checkpw`, mints a 1-day JWT (`create_access_token`), sets an HTTP cookie, and returns `{ token }` in JSON.
-3. **Authenticated Requests (`authFetch`):** The frontend stores `access_token` in `localStorage` and attaches `Authorization: Bearer <token>` on every request via `frontend/src/authFetch.js` for seamless cross-origin communication between Vercel and Render. `ProtectedRoute` verifies active tokens via `GET /me`.
-
-### 2. PDF Ingestion & Persistence Flow (`POST /chats/<chat_id>/upload`)
-1. Validates the chat ownership, ensures files are non-empty `.pdf` files, and saves them temporarily using `werkzeug.utils.secure_filename`.
-2. Extracts text page-by-page with `PyPDFLoader` and splits it into overlapping chunks (`chunk_size=1200`, `chunk_overlap=400`) via `RecursiveCharacterTextSplitter`.
-3. Computes 384-dim embeddings in batches of 32 using `ChromaONNXEmbeddings` (`chromadb.utils.embedding_functions.DefaultEmbeddingFunction`, running `all-MiniLM-L6-v2` on ONNX Runtime).
-4. **Dual Persistence:**
-   - Saves text chunks, sanitized metadata, and packed binary float32 embeddings into MongoDB `db.chunks` (replacing any previous chunks for that `chat_id`).
-   - Populates/resets the local ChromaDB collection (`chat_<chat_id>`) using those precomputed embeddings.
-5. Updates `db.chats` with the uploaded `files` list and cleans up the temporary upload directory.
-
-### 3. Query, Auto-Restore, & RAG Flow (`POST /chats/<chat_id>/query`)
-1. **Vectorstore Lookup / Auto-Restore:** `get_or_restore_vectorstore` checks `./vectorstores/<chat_id>`. If the container restarted or redeployed (wiping Render's ephemeral disk), it automatically fetches the chat's `db.chunks` from MongoDB, unpacks the float32 embeddings, and rebuilds the ChromaDB collection in milliseconds without requiring re-upload.
-2. **Query Decomposition:** Queries longer than 5 words are split into up to 3 focused search queries using `openai/gpt-oss-20b` (`reasoning_effort="low"`). Short queries bypass this step to minimize latency.
-3. **Similarity Retrieval & Scoring:** Searches ChromaDB with `similarity_search_with_score` (expanding coverage automatically for smaller documents), deduplicates chunks, converts distances to normalized match scores (`1 / (1 + distance)`), and extracts top per-page source citations (`file`, `page`, `score`).
-4. **Grounded Generation:** Fetches the last 12 conversation messages from `db.messages` and calls `openai/gpt-oss-120b` with a strict RAG system prompt instructing pure GitHub-Flavored Markdown output grounded only in `<document_context>`.
-5. **Response & Storage:** Sanitizes stray HTML `<br>` tags or leading `---` dividers, stores both the user prompt and assistant response (including `sources`) in `db.messages`, and returns `{ answer, sources }` to the UI.
+1. **Auth & Isolation:** Clients log in via `POST /login` and receive a Bearer JWT (`db.revoked_tokens` blocks logged-out tokens). Every DB read/write filters by `user_id`.
+2. **Async Ingestion & OCR:** `POST /chats/<chat_id>/upload` validates limits (`MAX_FILE_SIZE_MB`, `MAX_TOTAL_UPLOAD_MB`, `MAX_PDF_PAGES`, `MAX_FILES_PER_CHAT`), queues a job in `db.upload_jobs` (`202 Accepted`), runs `extract_pdf_pages_with_ocr` (PyMuPDF + Tesseract fallback), stores original PDF bytes in GridFS, saves word boxes in `db.pages`, saves file metadata in `db.files`, and stores chunk embeddings in `db.chunks`.
+3. **Hybrid Retrieval & Quote Verification:** `POST /chats/<chat_id>/query` rewrites follow-ups from `db.messages` (sorted deterministically by `created_at, seq`), fuses Atlas `$vectorSearch` + BM25 via RRF, reranks candidates, asks `openai/gpt-oss-120b` for structured JSON (`chunk_id` + `quote`), and verifies every quote verbatim in Python before returning numbered citations and `Verified`/`Unverified` badges.
+4. **Claim Checking:** `POST /chats/<chat_id>/check-claims` splits a draft into single claims, retrieves evidence per claim, verifies quotes, runs deterministic Python number/date comparison (`check_numbers_and_dates`), and persists results in `db.claim_checks`.
 
 ---
 
-## Project Structure
+## MongoDB Atlas Vector Search Index Setup
 
-```text
-koshin/
-├── backend/
-│   ├── app.py              # Flask entry point, CORS, JWT config, /health & / routes
-│   ├── auth.py             # /register, /login, /logout, /me endpoints
-│   ├── chats.py            # Chat CRUD (/chats, /chats/<id>, messages, rename, delete)
-│   ├── upload.py           # PDF parsing, chunking, embedding, and dual storage
-│   ├── query.py            # RAG query endpoint and message persistence
-│   ├── utility.py          # ONNX embeddings, MongoDB restore, query decomposition, Groq RAG
-│   ├── db.py               # PyMongo client & ragchatbot database initialization
-│   ├── requirements.txt    # Python dependencies
-│   └── Procfile            # Render Gunicorn startup command
-├── frontend/
-│   ├── public/             # Static assets (favicon.svg, icons.svg)
-│   ├── src/
-│   │   ├── pages/
-│   │   │   ├── chat/       # Chat UI, GFM Markdown rendering, PDF upload, citations
-│   │   │   ├── home/       # Dashboard for recent conversations & creating/deleting chats
-│   │   │   ├── login/      # Sign-in page
-│   │   │   ├── signup/     # Registration page
-│   │   │   └── protectedroutes/ # Auth route guard
-│   │   ├── App.jsx         # Route definitions
-│   │   ├── authFetch.js    # Fetch wrapper injecting JWT Bearer token
-│   │   ├── config.js       # Central API_BASE configuration (VITE_API_URL)
-│   │   ├── index.css       # Tailwind v4 + typography plugin + viewport styles
-│   │   └── main.jsx        # React DOM entry point
-│   ├── package.json
-│   ├── vite.config.js
-│   └── vercel.json         # SPA rewrite rule for client-side routing
-└── README.md
+Create a Vector Search index on `ragchatbot.chunks` (default name `vector_index`, configurable via `ATLAS_VECTOR_INDEX_NAME`):
+
+```json
+{
+  "fields": [
+    {
+      "type": "vector",
+      "path": "embedding",
+      "numDimensions": 384,
+      "similarity": "cosine"
+    },
+    {
+      "type": "filter",
+      "path": "user_id"
+    },
+    {
+      "type": "filter",
+      "path": "chat_id"
+    }
+  ]
+}
 ```
 
 ---
@@ -131,86 +84,85 @@ koshin/
 
 | Method | Endpoint | Auth | Description |
 | :--- | :--- | :---: | :--- |
-| `GET`, `HEAD` | `/`, `/health` | No | Service health check (`{"status": "ok"}`) |
-| `POST` | `/register` | No | Create a new user account (`name`, `email`, `password`) |
-| `POST` | `/login` | No | Authenticate user and return JWT token + cookie |
-| `POST` | `/logout` | No | Clear JWT auth cookies |
-| `GET` | `/me` | Yes | Verify current JWT session and return `user_id` |
-| `POST` | `/chats` | Yes | Create a new chat session |
-| `GET` | `/chats` | Yes | List user's chats ordered by newest first |
-| `GET` | `/chats/<chat_id>` | Yes | Get chat metadata, `has_documents` status, and filenames |
-| `PATCH` | `/chats/<chat_id>` | Yes | Rename a chat title |
-| `DELETE` | `/chats/<chat_id>` | Yes | Delete chat, messages, MongoDB chunks, and local vectorstore |
-| `GET` | `/chats/<chat_id>/messages` | Yes | Fetch ordered chat messages with persisted `sources` |
-| `POST` | `/chats/<chat_id>/upload` | Yes | Upload/replace PDFs, extract & embed chunks into MongoDB + Chroma |
-| `POST` | `/chats/<chat_id>/query` | Yes | Run RAG retrieval & Groq completion and save Q&A + citations |
+| `GET`, `HEAD` | `/`, `/health` | No | Health check |
+| `POST` | `/register`, `/login`, `/logout` | `/logout` | User registration, Bearer JWT login, token revocation |
+| `GET` | `/me` | Yes | Current user profile |
+| `POST`, `GET` | `/chats` | Yes | Create / list user's chats |
+| `GET`, `PATCH`, `DELETE` | `/chats/<chat_id>` | Yes | Get chat + files + active jobs, rename, or cascade-delete |
+| `GET` | `/chats/<chat_id>/messages` | Yes | Ordered chat messages (`created_at, seq`) with verified sources |
+| `POST` | `/chats/<chat_id>/upload` | Yes | Enqueue additive PDF upload (`202` + `job_id`) |
+| `GET` | `/chats/<chat_id>/upload/<job_id>` | Yes | Poll upload job (`queued` / `processing` / `ready` / `failed`) |
+| `GET`, `DELETE` | `/chats/<chat_id>/files`, `.../<file_id>` | Yes | List chat files or delete one file + its GridFS/pages/chunks |
+| `GET` | `/chats/<chat_id>/files/<file_id>/pdf` | Yes | Stream original PDF from GridFS |
+| `GET` | `/chats/<chat_id>/files/<file_id>/pages/<page_num>` | Yes | Get page word bounding boxes & OCR confidence metadata |
+| `POST` | `/chats/<chat_id>/query` | Yes | Run hybrid RAG Q&A with verified citations |
+| `POST`, `GET` | `/chats/<chat_id>/check-claims`, `/claim-checks` | Yes | Split & verify draft claims + list saved reports |
 
 ---
 
-## Local Setup & Environment Variables
+## Local Setup & Docker
 
-### Prerequisites
-- Python 3.10+ (tested on Python 3.13)
-- Node.js 18+ & npm
-- MongoDB connection URI (`MONGO_URL`)
-- Groq API key ([console.groq.com](https://console.groq.com))
-
-### 1. Backend Setup
-
-Create a `backend/.env` file:
+### Environment Variables (`backend/.env`)
 
 ```env
 MONGO_URL=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority
-JWT_SECRET_KEY=your-long-random-secret-key-at-least-32-chars
+MONGO_DB_NAME=ragchatbot
+JWT_SECRET_KEY=replace-with-random-secret-at-least-32-chars
 GROQ_API_KEY=gsk_your_groq_api_key
+ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,https://koshin.vercel.app
+ATLAS_VECTOR_INDEX_NAME=vector_index
 
-# Optional overrides
-JWT_COOKIE_SECURE=false
-FLASK_DEBUG=true
-PORT=5000
+# Optional limits & overrides
+MAX_FILE_SIZE_MB=10
+MAX_TOTAL_UPLOAD_MB=25
+MAX_PDF_PAGES=50
+MAX_FILES_PER_CHAT=20
+OCR_MIN_NATIVE_CHARS=40
+OCR_DPI=200
+OCR_LOW_CONFIDENCE_THRESHOLD=65
 GROQ_DECOMPOSE_MODEL=openai/gpt-oss-20b
 GROQ_CHAT_MODEL=openai/gpt-oss-120b
 ```
 
-Install dependencies and start the Flask server:
+### Run Locally
 
 ```bash
+# Backend (requires Tesseract OCR installed for scanned PDFs)
 cd backend
-python -m venv .venv
-# Windows: .venv\Scripts\activate | macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 python app.py
-```
 
-### 2. Frontend Setup
-
-Create an optional `frontend/.env` file (defaults to the production Render URL if omitted):
-
-```env
-VITE_API_URL=http://localhost:5000
-```
-
-Install packages and start the Vite dev server:
-
-```bash
+# Frontend
 cd frontend
 npm install
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser.
-
-### Frontend Lint & Production Build
+### Run Backend with Docker (Includes Tesseract OCR)
 
 ```bash
-cd frontend
-npm run lint
-npm run build
+cd backend
+docker build -t koshin-backend .
+docker run -p 10000:10000 --env-file .env koshin-backend
 ```
 
 ---
 
-## Deployment Notes
+## Evaluation (`backend/eval.py`)
 
-- **Frontend (Vercel):** Set root directory to `frontend`, build command `npm run build`, output directory `dist`, and environment variable `VITE_API_URL` pointing to your backend URL. `frontend/vercel.json` handles SPA client-side routing.
-- **Backend (Render):** Set root directory to `backend`, build command `pip install -r requirements.txt`, start command `gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 120` (matching `backend/Procfile`), and configure `MONGO_URL`, `JWT_SECRET_KEY`, and `GROQ_API_KEY` in Render environment variables.
+Run against the included sample dataset (`backend/eval_sample.json`, containing native + scanned pages, unanswerable questions, and claims) or your own labelled JSON/JSONL file:
+
+```bash
+# With live Groq API (requires GROQ_API_KEY in backend/.env or environment)
+python backend/eval.py --dataset backend/eval_sample.json --output eval_report.json
+
+# Offline deterministic smoke test
+python backend/eval.py --dataset backend/eval_sample.json --mock
+```
+
+### Running Tests
+
+```bash
+python -m pytest -v backend/tests
+cd frontend && npm run lint && npm run build
+```
