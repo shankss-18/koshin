@@ -210,11 +210,11 @@ def test_quote_verification_marks_unverified_and_handles_not_found(phase3_env, m
     assert d_bad["sources"][1]["file"] is None
     assert d_bad["sources"][1]["page"] is None
 
-    # Insufficient evidence returns exact fallback message
+    # Insufficient evidence returns clear refusal message
     mode["case"] = "not_found"
     r_nf = client.post(f"/chats/{chat_id}/query", headers=headers, json={"query": "What is the CEO salary?"})
     assert r_nf.status_code == 200
     d_nf = r_nf.get_json()
-    assert d_nf["answer"] == "Not found in your documents"
+    assert "Not found in your documents" in d_nf["answer"]
     assert d_nf["answer_found"] is False
     assert d_nf["sources"] == []
