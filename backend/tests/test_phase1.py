@@ -227,6 +227,8 @@ def test_env(monkeypatch):
                 return FakeResp(msgs[-1]["content"].split("Latest question:")[-1].strip())
             if "Break this question" in sys_content:
                 return FakeResp(msgs[-1]["content"])
+            if "concise, descriptive 3 to 6 word title" in sys_content:
+                return FakeResp("Confidential Document Summary")
             user_msg = msgs[-1].get("content", "")
             m = re.search(r"\[chunk_id:\s*([^\s|\]]+)[^\]]*\]\n([^\n<]+)", user_msg)
             if m:
@@ -464,3 +466,29 @@ def test_rate_limit_enforced(test_env, monkeypatch):
         assert r.status_code == 401
     r3 = client.post("/login", json={"email": "nobody@example.com", "password": "Password1"})
     assert r3.status_code == 429
+
+
+def test_auto_chat_title_on_upload_and_jwt_expiry(test_env):
+    client, _ = test_env
+    from datetime import timedelta
+    assert client.application.config["JWT_ACCESS_TOKEN_EXPIRES"] == timedelta(days=30)
+
+    _, headers = register_and_login(client, "autotitle@example.com")
+    chat_id = client.post("/chats", headers=headers, json={}).get_json()["chat_id"]
+
+    pdf = make_pdf_bytes(["Deep space orbital mechanics and Lagrange point stability."])
+    up = client.post(f"/chats/{chat_id}/upload", headers=headers, data={"files": (io.BytesIO(pdf), "orbital.pdf")})
+    assert up.status_code == 202
+    job = wait_for_job(client, chat_id, up.get_json()["job_id"], headers)
+    assert job["status"] == "ready"
+    assert job["title"] == "Confidential Document Summary"
+
+    chat_info = client.get(f"/chats/{chat_id}", headers=headers).get_json()
+    assert chat_info["title"] == "Confidential Document Summary"
+
+    # Manually renamed chat title should NOT be overwritten on subsequent uploads
+    assert client.patch(f"/chats/{chat_id}", headers=headers, json={"title": "Custom Title"}).status_code == 200
+    up2 = client.post(f"/chats/{chat_id}/upload", headers=headers, data={"files": (io.BytesIO(pdf), "orbital2.pdf")})
+    job2 = wait_for_job(client, chat_id, up2.get_json()["job_id"], headers)
+    assert job2["title"] is None
+    assert client.get(f"/chats/{chat_id}", headers=headers).get_json()["title"] == "Custom Title"

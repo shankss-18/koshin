@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import * as pdfjsLib from 'pdfjs-dist'
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import API_BASE from '../config'
@@ -56,15 +57,25 @@ const findQuoteBoxes = (words, quote) => {
 }
 
 const PdfCitationModal = ({ chatId, citation, onClose }) => {
+  const hasFile = Boolean(citation?.file_id)
   const [pdfDoc, setPdfDoc] = useState(null)
   const [numPages, setNumPages] = useState(0)
   const [currentPage, setCurrentPage] = useState(citation?.page || 1)
-  const [loadingPdf, setLoadingPdf] = useState(true)
-  const [error, setError] = useState('')
+  const [loadingPdf, setLoadingPdf] = useState(hasFile)
+  const [error, setError] = useState(hasFile ? '' : 'Original PDF page unavailable for this unverified citation.')
   const [highlightBoxes, setHighlightBoxes] = useState([])
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
 
   const canvasRef = useRef(null)
+  const scrollAreaRef = useRef(null)
+
+  const handleClose = (e) => {
+    if (e) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    onClose()
+  }
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -75,7 +86,7 @@ const PdfCitationModal = ({ chatId, citation, onClose }) => {
   }, [onClose])
 
   useEffect(() => {
-    if (!citation?.file_id) return
+    if (!hasFile) return
     let cancelled = false
     let loadedDoc = null
 
@@ -113,7 +124,7 @@ const PdfCitationModal = ({ chatId, citation, onClose }) => {
         loadedDoc.destroy().catch(() => {})
       }
     }
-  }, [chatId, citation?.file_id, citation?.page])
+  }, [chatId, citation?.file_id, citation?.page, hasFile])
 
   useEffect(() => {
     if (!pdfDoc || !currentPage) return
@@ -125,19 +136,21 @@ const PdfCitationModal = ({ chatId, citation, onClose }) => {
         if (cancelled) return
 
         const baseViewport = page.getViewport({ scale: 1 })
-        const targetWidth = Math.min(760, window.innerWidth - 64)
-        const scale = Math.max(0.8, targetWidth / baseViewport.width)
+        const targetWidth = Math.min(520, window.innerWidth - 56)
+        const scale = Math.max(0.65, targetWidth / baseViewport.width)
         const viewport = page.getViewport({ scale })
 
         const canvas = canvasRef.current
         if (!canvas) return
         const ctx = canvas.getContext('2d')
         const dpr = window.devicePixelRatio || 1
+        const cssWidth = Math.floor(viewport.width)
+        const cssHeight = Math.floor(viewport.height)
         canvas.width = Math.floor(viewport.width * dpr)
         canvas.height = Math.floor(viewport.height * dpr)
-        canvas.style.width = `${Math.floor(viewport.width)}px`
-        canvas.style.height = `${Math.floor(viewport.height)}px`
-        setCanvasSize({ width: Math.floor(viewport.width), height: Math.floor(viewport.height) })
+        canvas.style.width = `${cssWidth}px`
+        canvas.style.height = `${cssHeight}px`
+        setCanvasSize({ width: cssWidth, height: cssHeight })
 
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
         await page.render({ canvasContext: ctx, viewport }).promise
@@ -149,7 +162,12 @@ const PdfCitationModal = ({ chatId, citation, onClose }) => {
           )
           if (pageRes.ok && !cancelled) {
             const pageData = await pageRes.json()
-            setHighlightBoxes(findQuoteBoxes(pageData.words, citation.quote))
+            const boxes = findQuoteBoxes(pageData.words, citation.quote)
+            setHighlightBoxes(boxes)
+            if (boxes.length > 0 && scrollAreaRef.current) {
+              const targetY = Math.max(0, boxes[0].y0 * cssHeight - 48)
+              scrollAreaRef.current.scrollTo({ top: targetY, behavior: 'smooth' })
+            }
           }
         } else {
           setHighlightBoxes([])
@@ -167,26 +185,28 @@ const PdfCitationModal = ({ chatId, citation, onClose }) => {
 
   if (!citation) return null
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onClose}
+      className="fixed inset-0 z-[9999] bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      onClick={handleClose}
+      role="dialog"
+      aria-modal="true"
     >
       <div
-        className="bg-[#12151B] border border-[#262B36] rounded-2xl w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl"
+        className="bg-[#12151B] border border-[#262B36] rounded-2xl w-full max-w-xl max-h-[78dvh] flex flex-col overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3 px-5 py-3.5 border-b border-[#262B36]">
-          <div className="min-w-0">
+        <div className="flex items-start justify-between gap-2.5 px-4 py-3 border-b border-[#262B36] shrink-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm font-semibold text-white truncate">
+              <h3 className="text-xs sm:text-sm font-semibold text-white truncate max-w-[260px] sm:max-w-[320px]">
                 {citation.file || 'Document'}
               </h3>
-              <span className="text-xs text-gray-400">
-                Page {currentPage}{numPages ? ` of ${numPages}` : ''}
+              <span className="text-[11px] text-gray-400">
+                p.{currentPage}{numPages ? ` / ${numPages}` : ''}
               </span>
               <span
-                className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
+                className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full border ${
                   citation.verified
                     ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/30'
                     : 'text-amber-300 bg-amber-500/10 border-amber-500/30'
@@ -196,31 +216,34 @@ const PdfCitationModal = ({ chatId, citation, onClose }) => {
               </span>
             </div>
             {citation.quote && (
-              <p className="mt-1.5 text-xs text-gray-300 bg-[#171A21] border border-[#262B36] rounded-lg px-2.5 py-1.5 line-clamp-2">
+              <div className="mt-1.5 max-h-14 overflow-y-auto text-[11px] leading-relaxed text-gray-300 bg-[#171A21] border border-[#262B36] rounded-lg px-2.5 py-1.5">
                 &ldquo;{citation.quote}&rdquo;
-              </p>
+              </div>
             )}
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="text-gray-400 hover:text-white px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer shrink-0"
+            onClick={handleClose}
+            className="w-7 h-7 flex items-center justify-center text-gray-400 hover:text-white bg-[#171A21] hover:bg-[#222733] border border-[#2A2E38] rounded-lg cursor-pointer shrink-0 transition-colors"
             aria-label="Close PDF viewer"
+            title="Close (Esc)"
           >
-            ✕
+            <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </button>
         </div>
 
-        <div className="flex-1 overflow-auto p-4 flex flex-col items-center bg-[#0B0D11]">
+        <div ref={scrollAreaRef} className="flex-1 overflow-auto p-3 flex flex-col items-center bg-[#0B0D11]">
           {loadingPdf && (
-            <p className="text-sm text-gray-400 py-12">Loading PDF page...</p>
+            <p className="text-xs text-gray-400 py-10">Loading PDF page...</p>
           )}
           {error && (
-            <p className="text-sm text-red-400 py-12">{error}</p>
+            <p className="text-xs text-red-400 py-10 text-center">{error}</p>
           )}
           {!loadingPdf && !error && (
             <div
-              className="relative shadow-lg border border-[#262B36] bg-white"
+              className="relative shadow-lg border border-[#262B36] bg-white shrink-0"
               style={{
                 width: canvasSize.width || 'auto',
                 height: canvasSize.height || 'auto',
@@ -244,30 +267,31 @@ const PdfCitationModal = ({ chatId, citation, onClose }) => {
         </div>
 
         {numPages > 1 && (
-          <div className="flex items-center justify-center gap-3 px-4 py-2.5 border-t border-[#262B36] bg-[#12151B]">
+          <div className="flex items-center justify-center gap-3 px-3 py-2 border-t border-[#262B36] bg-[#12151B] shrink-0">
             <button
               type="button"
               disabled={currentPage <= 1}
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className="text-xs px-3 py-1.5 rounded-lg border border-[#2A2E38] text-gray-300 hover:text-white disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              className="text-[11px] px-2.5 py-1 rounded-md border border-[#2A2E38] text-gray-300 hover:text-white disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
-              Previous
+              Prev
             </button>
-            <span className="text-xs text-gray-400">
+            <span className="text-[11px] text-gray-400">
               {currentPage} / {numPages}
             </span>
             <button
               type="button"
               disabled={currentPage >= numPages}
               onClick={() => setCurrentPage((p) => Math.min(numPages, p + 1))}
-              className="text-xs px-3 py-1.5 rounded-lg border border-[#2A2E38] text-gray-300 hover:text-white disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              className="text-[11px] px-2.5 py-1 rounded-md border border-[#2A2E38] text-gray-300 hover:text-white disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
               Next
             </button>
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
 

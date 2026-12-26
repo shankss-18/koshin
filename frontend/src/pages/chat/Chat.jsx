@@ -175,6 +175,7 @@ const Chat = () => {
   const [uploadErrorState, setUploadErrorState] = useState(null)
   const [dismissedWarningChatId, setDismissedWarningChatId] = useState(null)
   const [copiedId, setCopiedId] = useState(null)
+  const [expandedSourcesId, setExpandedSourcesId] = useState(null)
   const [activeCitation, setActiveCitation] = useState(null)
   const [activeMode, setActiveMode] = useState('qa')
   const [claimDraft, setClaimDraft] = useState('')
@@ -281,6 +282,18 @@ const Chat = () => {
     return () => { active = false }
   }, [chatId])
 
+  const refreshRecentChats = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/chats`)
+      const data = await res.json()
+      if (res.ok && Array.isArray(data)) {
+        setRecentChats(data)
+      }
+    } catch (err) {
+      console.log(err)
+    }
+  }
+
   const refreshChatInfo = async (targetChatId) => {
     const res = await authFetch(`${API_BASE}/chats/${targetChatId}`)
     const data = await res.json().catch(() => ({}))
@@ -312,7 +325,7 @@ const Chat = () => {
 
         if (status === 'ready') {
           setDismissedWarningChatId(null)
-          await refreshChatInfo(targetChatId)
+          await Promise.all([refreshChatInfo(targetChatId), refreshRecentChats()])
           return
         }
         if (status === 'failed') {
@@ -1032,7 +1045,7 @@ const Chat = () => {
                       <ReactMarkdown
                         remarkPlugins={[remarkGfm]}
                         components={createMarkdownComponents(ech.source, (cit) => {
-                          if (cit?.file_id) setActiveCitation(cit)
+                          if (cit) setActiveCitation(cit)
                         })}
                       >
                         {linkifyCitations(sanitizeMarkdown(ech.bot), ech.source)}
@@ -1040,56 +1053,82 @@ const Chat = () => {
                     )}
                   </div>
 
-                  {ech.bot !== null && !ech.isError && (
-                    <div className='flex flex-wrap items-center justify-between gap-2 mt-3 pt-2 border-t border-[#181B23]'>
-                      <div className='flex flex-wrap justify-start gap-1.5'>
-                        {ech.source?.map((source, idx) => {
-                          const isVerified = source.status === 'verified' || source.verified === true
-                          const canOpen = Boolean(source.file_id && source.page)
-                          return (
+                  {ech.bot !== null && !ech.isError && (() => {
+                    const sources = ech.source || []
+                    const verifiedCount = sources.filter((s) => s.status === 'verified' || s.verified === true).length
+                    const unverifiedCount = sources.length - verifiedCount
+                    const isExpanded = expandedSourcesId === ech.id
+                    return (
+                      <div className='mt-3 pt-2 border-t border-[#181B23]'>
+                        <div className='flex items-center justify-between gap-2'>
+                          {sources.length > 0 ? (
                             <button
-                              key={idx}
                               type='button'
-                              disabled={!canOpen}
-                              onClick={() => canOpen && setActiveCitation(source)}
-                              title={source.quote ? `"${source.quote}"` : undefined}
-                              className={`flex items-center gap-1.5 bg-[#151821] border border-[#262B36] px-2.5 py-1 rounded-lg transition-colors ${
-                                canOpen ? 'hover:border-[#d98c4a]/60 cursor-pointer' : 'opacity-80 cursor-default'
-                              }`}
+                              onClick={() => setExpandedSourcesId(isExpanded ? null : ech.id)}
+                              className='inline-flex items-center gap-1.5 text-[11px] text-gray-400 hover:text-gray-200 bg-[#14171F] hover:bg-[#191D28] border border-[#242936] px-2.5 py-1 rounded-lg transition-colors cursor-pointer'
                             >
-                              {source.citation_num && (
-                                <span className='text-[10px] font-semibold text-gray-400'>[{source.citation_num}]</span>
+                              <span>Sources ({sources.length})</span>
+                              <span className='text-emerald-400'>{verifiedCount} Verified</span>
+                              {unverifiedCount > 0 && (
+                                <span className='text-amber-400'>{unverifiedCount} Unverified</span>
                               )}
-                              <img src={docImage} alt="" className="h-3.5 w-3.5 shrink-0 opacity-80" />
-                              <span className='text-gray-200 text-[11px] font-medium max-w-[160px] truncate'>
-                                {source.file || 'Unknown source'}
-                              </span>
-                              {source.page && (
-                                <span className='text-gray-500 text-[11px]'>p.{source.page}</span>
-                              )}
-                              <span
-                                className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
-                                  isVerified
-                                    ? 'text-emerald-300 bg-emerald-500/15'
-                                    : 'text-amber-300 bg-amber-500/15'
-                                }`}
-                              >
-                                {isVerified ? 'Verified' : 'Unverified'}
-                              </span>
+                              <span className='text-gray-500 text-[10px] ml-0.5'>{isExpanded ? '▴' : '▾'}</span>
                             </button>
-                          )
-                        })}
+                          ) : (
+                            <span />
+                          )}
+                          <button
+                            type='button'
+                            onClick={() => handleCopyResponse(ech.id, ech.bot)}
+                            className='text-[11px] text-gray-500 hover:text-gray-200 px-2 py-1 rounded-md hover:bg-[#1A1E28] transition-colors cursor-pointer shrink-0'
+                            title='Copy answer'
+                          >
+                            {copiedId === ech.id ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+
+                        {isExpanded && sources.length > 0 && (
+                          <div className='flex flex-wrap gap-1.5 mt-2'>
+                            {sources.map((source, idx) => {
+                              const isVerified = source.status === 'verified' || source.verified === true
+                              const canOpen = Boolean(source.file_id && source.page)
+                              return (
+                                <button
+                                  key={idx}
+                                  type='button'
+                                  onClick={() => setActiveCitation(source)}
+                                  title={source.quote ? `"${source.quote}"` : undefined}
+                                  className={`inline-flex items-center gap-1.5 bg-[#14171F] border border-[#262B36] px-2 py-1 rounded-md text-[11px] transition-colors ${
+                                    canOpen ? 'hover:border-[#d98c4a]/60 cursor-pointer' : 'opacity-80 cursor-pointer'
+                                  }`}
+                                >
+                                  {source.citation_num && (
+                                    <span className='text-[10px] font-semibold text-gray-400'>[{source.citation_num}]</span>
+                                  )}
+                                  <img src={docImage} alt="" className="h-3 w-3 shrink-0 opacity-80" />
+                                  <span className='text-gray-300 max-w-[130px] truncate'>
+                                    {source.file || 'Unknown'}
+                                  </span>
+                                  {source.page && (
+                                    <span className='text-gray-500'>p.{source.page}</span>
+                                  )}
+                                  <span
+                                    className={`text-[10px] font-medium px-1 py-0.2 rounded ${
+                                      isVerified
+                                        ? 'text-emerald-300 bg-emerald-500/15'
+                                        : 'text-amber-300 bg-amber-500/15'
+                                    }`}
+                                  >
+                                    {isVerified ? 'Verified' : 'Unverified'}
+                                  </span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
                       </div>
-                      <button
-                        type='button'
-                        onClick={() => handleCopyResponse(ech.id, ech.bot)}
-                        className='text-[11px] text-gray-500 hover:text-gray-200 px-2 py-1 rounded-md hover:bg-[#1A1E28] transition-colors cursor-pointer shrink-0'
-                        title='Copy answer'
-                      >
-                        {copiedId === ech.id ? 'Copied' : 'Copy'}
-                      </button>
-                    </div>
-                  )}
+                    )
+                  })()}
                 </div>
               </div>
             ))}
@@ -1208,6 +1247,7 @@ const Chat = () => {
 
       {activeCitation && (
         <PdfCitationModal
+          key={`${activeCitation.file_id || 'none'}-${activeCitation.page || 1}-${activeCitation.citation_num || 0}`}
           chatId={chatId}
           citation={activeCitation}
           onClose={() => setActiveCitation(null)}

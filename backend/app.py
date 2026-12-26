@@ -42,7 +42,8 @@ def create_app():
         raise RuntimeError("JWT_SECRET_KEY environment variable must be set")
 
     app.config["JWT_SECRET_KEY"] = jwt_secret
-    app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(days=1)
+    jwt_days = int(os.getenv("JWT_EXPIRES_DAYS", "30"))
+    app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(days=jwt_days)
     # Bearer tokens only (no cookies -> no CSRF exposure)
     app.config["JWT_TOKEN_LOCATION"] = ["headers"]
     app.config["JWT_HEADER_NAME"] = "Authorization"

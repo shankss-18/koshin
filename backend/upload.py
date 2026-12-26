@@ -10,7 +10,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 import db as db_mod
 from extensions import limiter
 from ocr import extract_pdf_pages_with_ocr
-from utility import get_embedding_model, parse_object_id
+from utility import generate_chat_title_from_docs, get_embedding_model, parse_object_id
 
 logger = logging.getLogger(__name__)
 
@@ -197,6 +197,22 @@ def _process_upload_job(database, job_oid, user_id, chat_id, file_payloads):
         if all_chunk_records:
             database.chunks.insert_many(all_chunk_records)
 
+        updated_title = None
+        chat_oid = parse_object_id(chat_id)
+        if chat_oid is not None:
+            chat_doc = database.chats.find_one({"_id": chat_oid, "user_id": user_id})
+            current_title = (chat_doc or {}).get("title", "")
+            if current_title in ("", "New Chat", "New chat"):
+                sample_texts = [c["text"] for c in all_chunk_records[:3]]
+                updated_title = generate_chat_title_from_docs(
+                    [f["filename"] for f in ready_files],
+                    sample_texts,
+                )
+                database.chats.update_one(
+                    {"_id": chat_oid, "user_id": user_id},
+                    {"$set": {"title": updated_title}},
+                )
+
         _update_job(
             database,
             job_oid,
@@ -206,6 +222,7 @@ def _process_upload_job(database, job_oid, user_id, chat_id, file_payloads):
                 "file_ids": [f["file_id"] for f in ready_files],
                 "files": ready_files,
                 "warnings": warnings,
+                "title": updated_title,
                 "error": None,
             },
         )
@@ -353,5 +370,6 @@ def get_upload_status(chat_id, job_id):
         "filenames": job.get("filenames", []),
         "files": job.get("files", []),
         "warnings": job.get("warnings", []),
+        "title": job.get("title"),
         "error": job.get("error"),
     }), 200
