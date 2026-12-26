@@ -14,6 +14,7 @@ from utility import (
     _get_groq_client,
     _sanitize_document_excerpt,
     parse_object_id,
+    resolve_chunk_for_quote,
     retrieve_for_query,
     verify_quote_in_chunk,
 )
@@ -310,7 +311,8 @@ def _verify_single_claim(database, user_id, chat_id, claim_text):
     chunks_by_id = {str(c["_id"]): c for c in retrieved_chunks}
     context_text = "\n\n".join(
         f"[chunk_id: {str(c['_id'])} | file: {c.get('filename', 'Document')} | page: {(c.get('page') + 1) if isinstance(c.get('page'), int) else c.get('page', 1)}]\n"
-        f"{_sanitize_document_excerpt(c.get('text', ''))}"
+        f"{_sanitize_document_excerpt(c.get('text', ''))}\n"
+        f"[/chunk_id: {str(c['_id'])}]"
         for c in retrieved_chunks
     )
 
@@ -327,11 +329,12 @@ Verification Rules:
     "explanation": "Concise 1-2 sentence justification referencing the documents.",
     "evidence": [
       {
-        "chunk_id": "exact chunk_id from <document_data>",
-        "quote": "exact verbatim substring copied from that chunk"
+        "chunk_id": "exact 24-char chunk_id from <document_data>",
+        "quote": "exact continuous verbatim substring (4-20 words) copied word-for-word from inside THAT chunk_id block"
       }
     ]
   }
+- Every `quote` MUST be copied character-for-character from inside the matching `[chunk_id: ...] ... [/chunk_id: ...]` block with NO leading or trailing `...` / `…` ellipses and NO omitted middle words.
 - Use "Contradicted" if the documents state a different fact, number, or date than the claim.
 - Use "Not found" if the documents do not contain enough evidence to confirm or refute the claim."""
 
@@ -341,19 +344,21 @@ Verification Rules:
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": f"<document_data>\n{context_text}\n</document_data>\n\nClaim to verify: {claim_text}"},
     ]
+    create_kwargs = {
+        "model": chat_model,
+        "messages": messages,
+        "temperature": 0.0,
+        "max_completion_tokens": 2048,
+        "response_format": {"type": "json_object"},
+    }
+    if "gpt-oss" in chat_model:
+        create_kwargs["reasoning_effort"] = "low"
+
     try:
-        resp = groq_client.chat.completions.create(
-            model=chat_model,
-            messages=messages,
-            temperature=0.0,
-            response_format={"type": "json_object"},
-        )
+        resp = groq_client.chat.completions.create(**create_kwargs)
     except Exception:
-        resp = groq_client.chat.completions.create(
-            model=chat_model,
-            messages=messages,
-            temperature=0.0,
-        )
+        create_kwargs.pop("response_format", None)
+        resp = groq_client.chat.completions.create(**create_kwargs)
 
     parsed = _extract_json_payload(resp.choices[0].message.content or "") or {}
     raw_label = parsed.get("label")
@@ -367,8 +372,8 @@ Verification Rules:
             continue
         cid = str(ev.get("chunk_id") or "").strip()
         quote = str(ev.get("quote") or "").strip()
-        chunk = chunks_by_id.get(cid)
-        if chunk is not None and verify_quote_in_chunk(quote, chunk.get("text", "")):
+        cid, chunk, is_verified = resolve_chunk_for_quote(chunks_by_id, cid, quote)
+        if is_verified and chunk is not None:
             raw_page = chunk.get("page")
             page_num = (raw_page + 1) if isinstance(raw_page, int) else (raw_page or 1)
             verified_evidence.append({

@@ -462,12 +462,17 @@ def verify_quote_in_chunk(quote, chunk_text):
     if not isinstance(quote, str) or not isinstance(chunk_text, str):
         return False
 
-    quote_variants = {
-        _normalize_for_match(quote).lower(),
-        _normalize_for_match(_LINEBREAK_HYPHEN_RE.sub("-", quote)).lower(),
-        _normalize_for_match(_LINEBREAK_HYPHEN_RE.sub("", quote)).lower(),
-    }
-    quote_variants = [q for q in quote_variants if len(q) >= 3]
+    edge_trimmed = re.sub(r"^\s*(?:\.{2,}|…)+\s*|\s*(?:\.{2,}|…)+\s*$", "", quote).strip()
+    quote_candidates = [quote] + ([edge_trimmed] if edge_trimmed and edge_trimmed != quote else [])
+    quote_variants = set()
+    for q in quote_candidates:
+        for variant in (
+            _normalize_for_match(q).lower(),
+            _normalize_for_match(_LINEBREAK_HYPHEN_RE.sub("-", q)).lower(),
+            _normalize_for_match(_LINEBREAK_HYPHEN_RE.sub("", q)).lower(),
+        ):
+            if len(variant) >= 3:
+                quote_variants.add(variant)
     if not quote_variants:
         return False
 
@@ -486,6 +491,30 @@ def verify_quote_in_chunk(quote, chunk_text):
                 return True
 
     return False
+
+
+def resolve_chunk_for_quote(chunks_by_id, chunk_id, quote):
+    """Verify quote in chunk_id, or recover same-file same-page overlapping chunk typos."""
+    chunk = chunks_by_id.get(chunk_id)
+    if chunk is None:
+        return chunk_id, None, False
+
+    if verify_quote_in_chunk(quote, chunk.get("text", "")):
+        return chunk_id, chunk, True
+
+    target_file_id = str(chunk.get("file_id") or "")
+    target_page = chunk.get("page")
+    for alt_id, alt_chunk in chunks_by_id.items():
+        if alt_id == chunk_id:
+            continue
+        if (
+            str(alt_chunk.get("file_id") or "") == target_file_id
+            and alt_chunk.get("page") == target_page
+            and verify_quote_in_chunk(quote, alt_chunk.get("text", ""))
+        ):
+            return alt_id, alt_chunk, True
+
+    return chunk_id, chunk, False
 
 
 def _extract_json_payload(raw_text):
@@ -550,30 +579,13 @@ def verify_structured_answer(parsed, chunks_by_id):
                 continue
             chunk_id = str(cit.get("chunk_id") or "").strip()
             quote = str(cit.get("quote") or "").strip()
-            chunk = chunks_by_id.get(chunk_id)
+            chunk_id, chunk, verified = resolve_chunk_for_quote(chunks_by_id, chunk_id, quote)
 
-            if chunk is not None and not verify_quote_in_chunk(quote, chunk.get("text", "")):
-                # Recover overlapping-chunk attribution typos only within the same file and page
-                target_file_id = str(chunk.get("file_id") or "")
-                target_page = chunk.get("page")
-                for alt_id, alt_chunk in chunks_by_id.items():
-                    if alt_id == chunk_id:
-                        continue
-                    if (
-                        str(alt_chunk.get("file_id") or "") == target_file_id
-                        and alt_chunk.get("page") == target_page
-                        and verify_quote_in_chunk(quote, alt_chunk.get("text", ""))
-                    ):
-                        chunk_id = alt_id
-                        chunk = alt_chunk
-                        break
-
-            if chunk is not None and verify_quote_in_chunk(quote, chunk.get("text", "")):
+            if verified and chunk is not None:
                 raw_page = chunk.get("page")
                 page_num = (raw_page + 1) if isinstance(raw_page, int) else (raw_page or 1)
                 file_name = chunk.get("filename") or "Document"
                 file_id = str(chunk.get("file_id") or "")
-                verified = True
                 status = "verified"
             else:
                 # Never invent a file/page for an unknown chunk_id; explicitly mark unverified
