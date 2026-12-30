@@ -756,11 +756,11 @@ const Chat = () => {
         {/* Hidden shared PDF input */}
         <input ref={fileInputRef} type="file" hidden multiple accept='.pdf' disabled={uploading} onChange={handleFileChange}/>
 
-        {/* Chat header — slim 2-row stack on mobile, single row on desktop */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 md:gap-4 px-4 sm:px-6 py-3 sm:py-4 border-b border-[#1E222B] w-full bg-[#0B0D11] shrink-0">
+        {/* Chat header — centered title & spacious 2-row stack on mobile, single row on desktop */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3.5 md:gap-4 px-5 sm:px-6 py-4 border-b border-[#1E222B] w-full bg-[#0B0D11] shrink-0">
           <div className='flex items-center min-w-0 flex-1 gap-3'>
             <button
-              className={`text-gray-400 hover:text-white transition-colors p-1.5 -ml-1.5 rounded-lg hover:bg-[#171A21] shrink-0 ${sidebarCollapsed ? 'block' : 'lg:hidden'}`}
+              className={`text-gray-400 hover:text-white transition-colors w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[#171A21] shrink-0 ${sidebarCollapsed ? 'block' : 'lg:hidden'}`}
               onClick={() => {
                 if (window.innerWidth >= 1024) {
                   setSidebarCollapsed(false)
@@ -774,10 +774,10 @@ const Chat = () => {
                 <path d="M3 12h18M3 6h18M3 18h18" strokeLinecap="round"/>
               </svg>
             </button>
-            <div className='flex flex-col min-w-0 flex-1 overflow-hidden'>
+            <div className='flex flex-col min-w-0 flex-1 overflow-hidden px-1 md:px-0'>
               {editingTitle ? (
                 <input
-                  className='text-[15px] sm:text-base text-[#e9e9e9] font-medium bg-transparent border-b border-[#d98c4a] outline-none w-full max-w-xs py-0.5'
+                  className='text-[15px] sm:text-base text-[#e9e9e9] font-medium bg-transparent border-b border-[#d98c4a] outline-none w-full max-w-xs py-0.5 text-center md:text-left mx-auto md:mx-0'
                   value={titleInput}
                   autoFocus
                   onChange={(e) => setTitleInput(e.target.value)}
@@ -786,7 +786,7 @@ const Chat = () => {
                 />
               ) : (
                 <h1
-                  className='text-[15px] sm:text-base text-[#e9e9e9] font-medium leading-snug cursor-pointer hover:underline truncate'
+                  className='text-[15px] sm:text-base text-[#e9e9e9] font-medium leading-snug cursor-pointer hover:underline truncate text-center md:text-left'
                   onClick={() => { setTitleInput(chatInfo.title); setEditingChatId(chatId) }}
                   title={chatInfo.title}
                 >
@@ -829,6 +829,8 @@ const Chat = () => {
                 </div>
               )}
             </div>
+            {/* Symmetrical spacer on mobile so chat title sits dead center */}
+            <div className='w-8 h-8 shrink-0 md:hidden' aria-hidden='true' />
           </div>
           <div className='flex items-center justify-end shrink-0 w-full md:w-auto'>
             <div className='grid grid-cols-2 md:flex items-center w-full md:w-auto rounded-xl md:rounded-lg border border-[#2A2E38] bg-[#12151B] p-1 md:p-0.5 gap-1 md:gap-0'>
