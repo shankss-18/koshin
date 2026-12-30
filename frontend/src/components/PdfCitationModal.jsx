@@ -205,10 +205,10 @@ const PdfCitationModal = ({ chatId, citation, onClose }) => {
         className="bg-[#12151B] border border-[#262B36] rounded-2xl w-full max-w-xl max-h-[78dvh] flex flex-col overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-2.5 px-4 py-3 border-b border-[#262B36] shrink-0">
+        <div className="flex items-start justify-between gap-2.5 px-4 py-3.5 border-b border-[#262B36] shrink-0">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-xs sm:text-sm font-semibold text-white truncate max-w-[260px] sm:max-w-[320px]">
+              <h3 className="text-xs sm:text-sm font-semibold text-white truncate max-w-[190px] sm:max-w-[320px]">
                 {citation.file || 'Document'}
               </h3>
               <span className="text-[11px] text-gray-400">

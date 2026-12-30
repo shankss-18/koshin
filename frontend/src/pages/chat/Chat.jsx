@@ -83,7 +83,7 @@ const createMarkdownComponents = (sources, onCitationClick) => ({
           type="button"
           onClick={() => matched && onCitationClick(matched)}
           title={matched ? `${matched.file || 'Unknown'} p.${matched.page || '?'} (${matched.verified ? 'Verified' : 'Unverified'})` : 'Citation'}
-          className={`inline-flex items-center justify-center mx-0.5 px-1.5 py-0.2 rounded text-[11px] font-semibold align-baseline border transition-colors ${
+          className={`inline-flex items-center justify-center mx-1 px-1.5 py-0.5 rounded text-[11px] font-semibold align-baseline border transition-colors ${
             matched?.verified
               ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25 cursor-pointer'
               : 'bg-amber-500/15 text-amber-300 border-amber-500/35 hover:bg-amber-500/25 cursor-pointer'
@@ -753,11 +753,11 @@ const Chat = () => {
       {/* Main chat area */}
       <div className="flex-1 flex flex-col min-w-0" style={{height: '100dvh', overflow: 'hidden'}}>
 
-        {/* Chat header — shown on all screen sizes, now includes sidebar toggle */}
-        <div className="flex justify-between items-center px-4 sm:px-6 py-3 sm:py-4 border-b border-[#1E222B] w-full bg-[#0B0D11]">
-          <div className='flex items-center min-w-0 flex-1 mr-3 gap-3'>
+        {/* Chat header — responsive 2-row stack on mobile, single row on desktop */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 md:gap-4 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#1E222B] w-full bg-[#0B0D11] shrink-0">
+          <div className='flex items-start md:items-center min-w-0 flex-1 gap-3'>
             <button
-              className={`text-gray-400 hover:text-white transition-colors p-1 shrink-0 ${sidebarCollapsed ? 'block' : 'lg:hidden'}`}
+              className={`text-gray-400 hover:text-white transition-colors p-1.5 -ml-1.5 mt-0.5 md:mt-0 rounded-lg hover:bg-[#171A21] shrink-0 ${sidebarCollapsed ? 'block' : 'lg:hidden'}`}
               onClick={() => {
                 if (window.innerWidth >= 1024) {
                   setSidebarCollapsed(false)
@@ -765,15 +765,16 @@ const Chat = () => {
                   setSidebarOpen(true)
                 }
               }}
+              aria-label="Open sidebar"
             >
               <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M3 12h18M3 6h18M3 18h18" strokeLinecap="round"/>
               </svg>
             </button>
-            <div className='flex flex-col min-w-0'>
+            <div className='flex flex-col min-w-0 flex-1 overflow-hidden'>
               {editingTitle ? (
                 <input
-                  className='text-sm sm:text-base text-[#e9e9e9] font-medium bg-transparent border-b border-[#d98c4a] outline-none w-full max-w-xs'
+                  className='text-[15px] sm:text-base text-[#e9e9e9] font-medium bg-transparent border-b border-[#d98c4a] outline-none w-full max-w-xs py-0.5'
                   value={titleInput}
                   autoFocus
                   onChange={(e) => setTitleInput(e.target.value)}
@@ -782,14 +783,15 @@ const Chat = () => {
                 />
               ) : (
                 <h1
-                  className='text-sm sm:text-base text-[#e9e9e9] font-medium cursor-pointer hover:underline truncate'
+                  className='text-[15px] sm:text-base text-[#e9e9e9] font-medium leading-snug cursor-pointer hover:underline truncate'
                   onClick={() => { setTitleInput(chatInfo.title); setEditingChatId(chatId) }}
+                  title={chatInfo.title}
                 >
                   {chatInfo.title}
                 </h1>
               )}
               {chatInfo.has_documents && chatInfo.files?.length > 0 && (
-                <div className='flex flex-wrap items-center gap-1.5 mt-1'>
+                <div className='flex flex-wrap items-center gap-2 mt-2 md:mt-1.5'>
                   {chatInfo.files.map((file, idx) => {
                     const isObj = typeof file === 'object' && file !== null
                     const fileId = isObj ? file.file_id : null
@@ -799,7 +801,7 @@ const Chat = () => {
                       <span
                         key={fileId || `${fileName}-${idx}`}
                         title={lowConf ? (file.ocr_warning || 'Low OCR confidence') : fileName}
-                        className={`inline-flex items-center gap-1 text-[10px] font-normal tracking-wide rounded-md px-1.5 py-0.5 max-w-[200px] border ${
+                        className={`inline-flex items-center gap-1.5 text-[11px] font-normal tracking-wide rounded-md px-2 py-0.5 max-w-full sm:max-w-[220px] border ${
                           lowConf
                             ? 'text-amber-300 bg-amber-500/10 border-amber-500/35'
                             : 'text-[#d98c4a] bg-[#d98c4a]/10 border-[#d98c4a]/25'
@@ -811,7 +813,7 @@ const Chat = () => {
                           <button
                             type='button'
                             onClick={() => handleDeleteFile(fileId, fileName)}
-                            className='text-[#d98c4a]/70 hover:text-red-400 cursor-pointer shrink-0 leading-none'
+                            className='text-[#d98c4a]/70 hover:text-red-400 cursor-pointer shrink-0 leading-none pl-0.5'
                             title={`Remove ${fileName}`}
                             aria-label={`Remove ${fileName}`}
                           >
@@ -825,12 +827,12 @@ const Chat = () => {
               )}
             </div>
           </div>
-          <div className='flex items-center gap-2 shrink-0'>
-            <div className='flex items-center rounded-lg border border-[#2A2E38] bg-[#12151B] p-0.5'>
+          <div className='flex items-center justify-between md:justify-end gap-2.5 shrink-0 w-full md:w-auto'>
+            <div className='grid grid-cols-2 md:flex items-center flex-1 md:flex-initial rounded-xl md:rounded-lg border border-[#2A2E38] bg-[#12151B] p-1 md:p-0.5 gap-1 md:gap-0'>
               <button
                 type='button'
                 onClick={() => setActiveMode('qa')}
-                className={`text-[11px] font-medium px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                className={`text-xs md:text-[11px] font-medium px-3 py-1.5 md:px-2.5 md:py-1 rounded-lg md:rounded-md transition-colors cursor-pointer whitespace-nowrap text-center ${
                   activeMode === 'qa' ? 'bg-[#d98c4a] text-[#0B0D11]' : 'text-gray-400 hover:text-white'
                 }`}
               >
@@ -839,30 +841,29 @@ const Chat = () => {
               <button
                 type='button'
                 onClick={() => setActiveMode('claims')}
-                className={`text-[11px] font-medium px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                className={`text-xs md:text-[11px] font-medium px-3 py-1.5 md:px-2.5 md:py-1 rounded-lg md:rounded-md transition-colors cursor-pointer whitespace-nowrap text-center ${
                   activeMode === 'claims' ? 'bg-[#d98c4a] text-[#0B0D11]' : 'text-gray-400 hover:text-white'
                 }`}
               >
                 Check Claims
               </button>
             </div>
-            <label className={`flex items-center gap-1.5 text-gray-400 text-xs font-medium tracking-wide transition-colors border border-[#2A2E38] rounded-lg px-2.5 sm:px-3 py-1.5 shrink-0 whitespace-nowrap ${uploading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:text-white hover:border-[#3A3E48]'}`}>
-              <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <label className={`flex items-center justify-center gap-1.5 text-gray-300 md:text-gray-400 text-xs font-medium tracking-wide transition-colors border border-[#2A2E38] bg-[#12151B] md:bg-transparent rounded-xl md:rounded-lg px-3 py-2 md:py-1.5 shrink-0 whitespace-nowrap ${uploading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:text-white hover:border-[#3A3E48]'}`}>
+              <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
               <input ref={fileInputRef} type="file" hidden multiple accept='.pdf' disabled={uploading} onChange={handleFileChange}/>
-              <span className='hidden sm:inline'>Add docs</span>
-              <span className='sm:hidden'>Add</span>
+              <span>Add docs</span>
             </label>
           </div>
         </div>
 
         {showOcrWarning && (
-          <div className='mx-4 sm:mx-6 mt-3 max-w-3xl self-center w-[calc(100%-2rem)] sm:w-[calc(100%-3rem)] bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2 text-xs text-amber-300 flex items-center justify-between gap-2'>
+          <div className='mx-4 sm:mx-6 mt-4 max-w-3xl self-center w-[calc(100%-2rem)] sm:w-[calc(100%-3rem)] bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3 text-xs leading-relaxed text-amber-300 flex items-center justify-between gap-3'>
             <span>{ocrWarnings.join(' | ')}</span>
             <button
               type='button'
-              className='text-amber-200 hover:text-white shrink-0'
+              className='text-amber-200 hover:text-white shrink-0 p-1'
               onClick={() => setDismissedWarningChatId(chatId)}
               aria-label='Dismiss OCR warning'
             >
@@ -872,11 +873,11 @@ const Chat = () => {
         )}
 
         {uploadError && (
-          <div className='mx-4 sm:mx-6 mt-3 max-w-3xl self-center w-[calc(100%-2rem)] sm:w-[calc(100%-3rem)] bg-red-500/10 border border-red-500/25 rounded-xl px-4 py-2 text-xs text-red-400 flex items-center justify-between gap-2'>
+          <div className='mx-4 sm:mx-6 mt-4 max-w-3xl self-center w-[calc(100%-2rem)] sm:w-[calc(100%-3rem)] bg-red-500/10 border border-red-500/25 rounded-xl px-4 py-3 text-xs leading-relaxed text-red-400 flex items-center justify-between gap-3'>
             <span>{uploadError}</span>
             <button
               type='button'
-              className='text-red-300 hover:text-white shrink-0'
+              className='text-red-300 hover:text-white shrink-0 p-1'
               onClick={() => setUploadErrorState(null)}
               aria-label='Dismiss upload error'
             >
@@ -887,10 +888,10 @@ const Chat = () => {
 
         {/* Claim Checking Mode */}
         {!uploading && activeMode === 'claims' && (
-          <div className='flex-1 overflow-y-auto px-4 sm:px-6 py-6 max-w-3xl mx-auto w-full'>
-            <form onSubmit={handleCheckClaims} className='bg-[#12151B] border border-[#262B36] rounded-2xl p-4 sm:p-5 mb-6'>
-              <h2 className='text-sm sm:text-base font-medium text-white mb-1'>Draft Claim Verification</h2>
-              <p className='text-xs text-gray-400 mb-3'>
+          <div className='flex-1 overflow-y-auto px-5 sm:px-6 py-7 sm:py-8 max-w-3xl mx-auto w-full'>
+            <form onSubmit={handleCheckClaims} className='bg-[#12151B] border border-[#262B36] rounded-2xl p-5 mb-7'>
+              <h2 className='text-base font-medium text-white mb-1.5'>Draft Claim Verification</h2>
+              <p className='text-xs sm:text-[13px] leading-relaxed text-gray-400 mb-4'>
                 Paste a draft below. Koshin splits it into single claims, checks numbers and dates in code, and labels each Supported, Contradicted, or Not found.
               </p>
               <textarea
@@ -899,16 +900,16 @@ const Chat = () => {
                 value={claimDraft}
                 onChange={(e) => setClaimDraft(e.target.value)}
                 placeholder={chatInfo.has_documents ? 'Paste your draft paragraph or bullet points here...' : 'Attach a PDF above before checking claims...'}
-                className='w-full bg-[#171A21] border border-[#2A2E38] focus:border-[#d98c4a] outline-none rounded-xl p-3 text-sm text-gray-200 placeholder-gray-500 resize-y disabled:opacity-50'
+                className='w-full bg-[#171A21] border border-[#2A2E38] focus:border-[#d98c4a] outline-none rounded-xl p-3.5 text-sm leading-relaxed text-gray-200 placeholder-gray-500 resize-y disabled:opacity-50'
               />
               {claimError && (
-                <p className='mt-2 text-xs text-red-400'>{claimError}</p>
+                <p className='mt-2.5 text-xs text-red-400 leading-relaxed'>{claimError}</p>
               )}
-              <div className='flex justify-end mt-3'>
+              <div className='flex justify-end mt-4'>
                 <button
                   type='submit'
                   disabled={checkingClaims || !chatInfo.has_documents || !claimDraft.trim()}
-                  className='bg-[#d98c4a] hover:bg-[#c97d3c] disabled:bg-[#2a2d35] disabled:text-gray-500 text-[#0B0D11] text-xs font-semibold px-4 py-2 rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed'
+                  className='w-full sm:w-auto bg-[#d98c4a] hover:bg-[#c97d3c] disabled:bg-[#2a2d35] disabled:text-gray-500 text-[#0B0D11] text-xs font-semibold px-5 py-2.5 rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed'
                 >
                   {checkingClaims ? 'Verifying claims...' : 'Check Claims'}
                 </button>
@@ -916,32 +917,32 @@ const Chat = () => {
             </form>
 
             {claimReports.length === 0 && (
-              <p className='text-center text-xs text-gray-500 py-6'>
+              <p className='text-center text-xs sm:text-sm text-gray-500 py-8'>
                 No claim checks run in this chat yet.
               </p>
             )}
 
-            <div className='flex flex-col gap-5'>
+            <div className='flex flex-col gap-6'>
               {claimReports.map((report, rIdx) => (
                 <div key={report.check_id || rIdx} className='bg-[#12151B] border border-[#262B36] rounded-2xl p-4 sm:p-5'>
-                  <div className='flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[#1E222B]'>
-                    <span className='text-xs font-medium text-gray-300'>
+                  <div className='flex flex-wrap items-center justify-between gap-2.5 pb-3.5 mb-4 border-b border-[#1E222B]'>
+                    <span className='text-xs sm:text-[13px] font-medium text-gray-300'>
                       Claim Report ({report.summary?.total ?? report.claims?.length ?? 0} claims)
                     </span>
-                    <div className='flex flex-wrap gap-1.5 text-[11px]'>
-                      <span className='px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'>
+                    <div className='flex flex-wrap gap-2 text-[11px]'>
+                      <span className='px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'>
                         {report.summary?.Supported ?? 0} Supported
                       </span>
-                      <span className='px-2 py-0.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30'>
+                      <span className='px-2.5 py-0.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30'>
                         {report.summary?.Contradicted ?? 0} Contradicted
                       </span>
-                      <span className='px-2 py-0.5 rounded-full bg-gray-500/15 text-gray-300 border border-gray-500/30'>
+                      <span className='px-2.5 py-0.5 rounded-full bg-gray-500/15 text-gray-300 border border-gray-500/30'>
                         {report.summary?.['Not found'] ?? 0} Not found
                       </span>
                     </div>
                   </div>
 
-                  <div className='flex flex-col gap-3'>
+                  <div className='flex flex-col gap-4'>
                     {(report.claims || []).map((item, cIdx) => {
                       const labelStyle =
                         item.label === 'Supported'
@@ -951,20 +952,20 @@ const Chat = () => {
                             : 'bg-gray-500/15 text-gray-300 border-gray-500/35'
                       const numStatus = item.numeric_date_check?.status
                       return (
-                        <div key={cIdx} className='bg-[#171A21] border border-[#242834] rounded-xl p-3.5'>
-                          <div className='flex items-start justify-between gap-2 mb-1.5'>
-                            <p className='text-sm text-gray-100 font-medium leading-snug'>{item.claim}</p>
-                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${labelStyle}`}>
+                        <div key={cIdx} className='bg-[#171A21] border border-[#242834] rounded-xl p-4'>
+                          <div className='flex items-start justify-between gap-2.5 mb-2'>
+                            <p className='text-sm text-gray-100 font-medium leading-relaxed'>{item.claim}</p>
+                            <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border shrink-0 ${labelStyle}`}>
                               {item.label}
                             </span>
                           </div>
                           {item.explanation && (
-                            <p className='text-xs text-gray-400 leading-relaxed mb-2'>{item.explanation}</p>
+                            <p className='text-xs sm:text-[13px] text-gray-400 leading-relaxed mb-3'>{item.explanation}</p>
                           )}
                           {numStatus && numStatus !== 'not_applicable' && (
-                            <div className='mb-2'>
+                            <div className='mb-3'>
                               <span
-                                className={`inline-block text-[10px] px-2 py-0.5 rounded border ${
+                                className={`inline-block text-[11px] leading-relaxed px-2.5 py-1 rounded-md border ${
                                   numStatus === 'passed'
                                     ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/25'
                                     : numStatus === 'mismatch'
@@ -981,7 +982,7 @@ const Chat = () => {
                             </div>
                           )}
                           {Array.isArray(item.evidence) && item.evidence.length > 0 && (
-                            <div className='flex flex-wrap gap-1.5 mt-1'>
+                            <div className='flex flex-wrap gap-2 mt-1.5'>
                               {item.evidence.map((ev, eIdx) => {
                                 const canOpen = Boolean(ev.file_id && ev.page)
                                 return (
@@ -991,7 +992,7 @@ const Chat = () => {
                                     disabled={!canOpen}
                                     onClick={() => canOpen && setActiveCitation(ev)}
                                     title={ev.quote ? `"${ev.quote}"` : undefined}
-                                    className={`flex items-center gap-1.5 bg-[#12151B] border border-[#262B36] px-2.5 py-1 rounded-lg text-[11px] ${
+                                    className={`flex items-center gap-1.5 bg-[#12151B] border border-[#262B36] px-3 py-1.5 rounded-lg text-[11px] ${
                                       canOpen ? 'hover:border-[#d98c4a]/60 cursor-pointer' : 'opacity-80 cursor-default'
                                     }`}
                                   >
@@ -1022,18 +1023,18 @@ const Chat = () => {
         {/* Chat messages */}
         {!uploading && activeMode === 'qa' && visibleHistory.length > 0 && (
           <div
-            className='flex-1 flex flex-col justify-start px-4 sm:px-6 py-6 sm:py-8 overflow-y-auto max-w-3xl mx-auto w-full'
-            style={{ WebkitOverflowScrolling: 'touch', paddingBottom: `calc(80px + ${inputBarBottom}px)` }}
+            className='flex-1 flex flex-col justify-start px-5 sm:px-6 py-7 sm:py-9 overflow-y-auto max-w-3xl mx-auto w-full'
+            style={{ WebkitOverflowScrolling: 'touch', paddingBottom: `calc(92px + ${inputBarBottom}px)` }}
           >
             {visibleHistory.map((ech) => (
-              <div className='flex flex-col mb-6 sm:mb-8' key={ech.id}>
+              <div className='flex flex-col mb-8 sm:mb-10' key={ech.id}>
                 {ech.user !== null && (
-                  <p className='bg-[#2A2E38] px-3.5 sm:px-4 py-2.5 rounded-2xl text-gray-100 text-[13px] sm:text-[14px] self-end mb-4 max-w-[85%] sm:max-w-xl leading-relaxed whitespace-pre-wrap'>{ech.user}</p>
+                  <p className='bg-[#2A2E38] px-4 py-3 rounded-2xl text-gray-100 text-[14px] self-end mb-5 sm:mb-6 max-w-[88%] sm:max-w-xl leading-[1.6] whitespace-pre-wrap'>{ech.user}</p>
                 )}
                 <div className='group/msg'>
-                  <div className={`text-[13px] sm:text-[14px] self-start prose prose-invert prose-sm max-w-none leading-relaxed rag-prose ${ech.isError ? 'text-red-400' : 'text-gray-300'}`}>
+                  <div className={`text-[14px] self-start prose prose-invert prose-sm max-w-none leading-[1.7] rag-prose ${ech.isError ? 'text-red-400' : 'text-gray-300'}`}>
                     {ech.bot === null ? (
-                      <div className='flex items-center gap-2 py-2 text-xs text-gray-500'>
+                      <div className='flex items-center gap-2.5 py-3 text-xs sm:text-sm text-gray-500'>
                         <div className='flex gap-1.5'>
                           <span className='w-1.5 h-1.5 bg-[#d98c4a] rounded-full animate-bounce [animation-delay:-0.3s]'></span>
                           <span className='w-1.5 h-1.5 bg-[#d98c4a] rounded-full animate-bounce [animation-delay:-0.15s]'></span>
@@ -1059,13 +1060,13 @@ const Chat = () => {
                     const unverifiedCount = sources.length - verifiedCount
                     const isExpanded = expandedSourcesId === ech.id
                     return (
-                      <div className='mt-3 pt-2 border-t border-[#181B23]'>
-                        <div className='flex items-center justify-between gap-2'>
+                      <div className='mt-5 pt-3.5 border-t border-[#181B23]'>
+                        <div className='flex items-center justify-between gap-3'>
                           {sources.length > 0 ? (
                             <button
                               type='button'
                               onClick={() => setExpandedSourcesId(isExpanded ? null : ech.id)}
-                              className='inline-flex items-center gap-1.5 text-[11px] text-gray-400 hover:text-gray-200 bg-[#14171F] hover:bg-[#191D28] border border-[#242936] px-2.5 py-1 rounded-lg transition-colors cursor-pointer'
+                              className='inline-flex items-center gap-2 text-xs text-gray-400 hover:text-gray-200 bg-[#14171F] hover:bg-[#191D28] border border-[#242936] px-3 py-1.5 rounded-lg transition-colors cursor-pointer'
                             >
                               <span>Sources ({sources.length})</span>
                               <span className='text-emerald-400'>{verifiedCount} Verified</span>
@@ -1080,7 +1081,7 @@ const Chat = () => {
                           <button
                             type='button'
                             onClick={() => handleCopyResponse(ech.id, ech.bot)}
-                            className='text-[11px] text-gray-500 hover:text-gray-200 px-2 py-1 rounded-md hover:bg-[#1A1E28] transition-colors cursor-pointer shrink-0'
+                            className='text-xs text-gray-500 hover:text-gray-200 px-2.5 py-1.5 rounded-lg hover:bg-[#1A1E28] transition-colors cursor-pointer shrink-0'
                             title='Copy answer'
                           >
                             {copiedId === ech.id ? 'Copied' : 'Copy'}
@@ -1088,7 +1089,7 @@ const Chat = () => {
                         </div>
 
                         {isExpanded && sources.length > 0 && (
-                          <div className='flex flex-wrap gap-1.5 mt-2'>
+                          <div className='flex flex-wrap gap-2 mt-3'>
                             {sources.map((source, idx) => {
                               const isVerified = source.status === 'verified' || source.verified === true
                               const canOpen = Boolean(source.file_id && source.page)
@@ -1098,7 +1099,7 @@ const Chat = () => {
                                   type='button'
                                   onClick={() => setActiveCitation(source)}
                                   title={source.quote ? `"${source.quote}"` : undefined}
-                                  className={`inline-flex items-center gap-1.5 bg-[#14171F] border border-[#262B36] px-2 py-1 rounded-md text-[11px] transition-colors ${
+                                  className={`inline-flex items-center gap-1.5 bg-[#14171F] border border-[#262B36] px-2.5 py-1.5 rounded-lg text-[11px] transition-colors ${
                                     canOpen ? 'hover:border-[#d98c4a]/60 cursor-pointer' : 'opacity-80 cursor-pointer'
                                   }`}
                                 >
@@ -1113,7 +1114,7 @@ const Chat = () => {
                                     <span className='text-gray-500'>p.{source.page}</span>
                                   )}
                                   <span
-                                    className={`text-[10px] font-medium px-1 py-0.2 rounded ${
+                                    className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
                                       isVerified
                                         ? 'text-emerald-300 bg-emerald-500/15'
                                         : 'text-amber-300 bg-amber-500/15'
@@ -1147,26 +1148,26 @@ const Chat = () => {
         )}
 
         {!uploading && activeMode === 'qa' && !loadingMessages && visibleHistory.length === 0 && (
-          <div className='flex-1 flex flex-col justify-center items-center w-full px-6 text-center' style={{paddingBottom: `calc(80px + ${inputBarBottom}px)`}}>
+          <div className='flex-1 flex flex-col justify-center items-center w-full px-5 sm:px-6 py-8 text-center' style={{paddingBottom: `calc(92px + ${inputBarBottom}px)`}}>
             {chatInfo.has_documents && chatInfo.files?.length > 0 ? (
               <>
                 <span className='text-[11px] font-medium tracking-wider uppercase text-[#d98c4a] bg-[#d98c4a]/10 border border-[#d98c4a]/25 px-3 py-1 rounded-full mb-4'>
                   Documents ready
                 </span>
-                <h2 className='text-lg sm:text-xl text-[#e9e9e9] font-medium mb-2'>Ask anything about your docs</h2>
-                <p className='text-xs sm:text-sm max-w-md text-gray-500 mb-5 truncate'>
+                <h2 className='text-lg sm:text-xl text-[#e9e9e9] font-medium mb-2.5'>Ask anything about your docs</h2>
+                <p className='text-xs sm:text-sm max-w-md text-gray-500 mb-6 leading-relaxed break-words'>
                   Grounded in:{' '}
                   <span className='text-gray-300'>
                     {chatInfo.files.map((f) => (typeof f === 'object' ? f.filename : f)).join(', ')}
                   </span>
                 </p>
-                <div className='flex flex-wrap justify-center gap-2 max-w-xl'>
+                <div className='flex flex-wrap justify-center gap-2.5 max-w-xl'>
                   {STARTER_PROMPTS.map((prompt) => (
                     <button
                       key={prompt}
                       type='button'
                       onClick={() => sendMsg(prompt)}
-                      className='text-xs text-gray-300 hover:text-white bg-[#14171F] hover:bg-[#1B1F29] border border-[#262B36] hover:border-[#d98c4a]/50 rounded-xl px-3.5 py-2 transition-colors cursor-pointer'
+                      className='text-xs text-gray-300 hover:text-white bg-[#14171F] hover:bg-[#1B1F29] border border-[#262B36] hover:border-[#d98c4a]/50 rounded-xl px-4 py-2.5 transition-colors cursor-pointer'
                     >
                       {prompt}
                     </button>
@@ -1176,13 +1177,13 @@ const Chat = () => {
             ) : (
               <>
                 <h2 className='text-lg sm:text-xl text-[#e9e9e9] font-medium mb-3'>Ask your document anything</h2>
-                <p className='text-sm max-w-sm sm:max-w-md font-normal tracking-wide text-gray-500 mb-5'>
+                <p className='text-sm max-w-sm sm:max-w-md font-normal leading-relaxed tracking-wide text-gray-500 mb-6'>
                   Attach one or more PDFs, then ask questions. Answers are grounded strictly in your uploaded documents with page citations.
                 </p>
                 <button
                   type='button'
                   onClick={() => fileInputRef.current?.click()}
-                  className='text-xs font-medium text-[#0B0D11] bg-[#d98c4a] hover:bg-[#c97d3c] rounded-xl px-4 py-2.5 transition-colors cursor-pointer'
+                  className='text-xs font-medium text-[#0B0D11] bg-[#d98c4a] hover:bg-[#c97d3c] rounded-xl px-5 py-2.5 transition-colors cursor-pointer'
                 >
                   Attach PDF documents
                 </button>
@@ -1213,13 +1214,13 @@ const Chat = () => {
           ref={inputBarRef}
           className='flex w-full justify-center px-4 sm:px-6 bg-[#0B0D11] shrink-0'
           style={{
-            paddingTop: '10px',
-            paddingBottom: `calc(10px + env(safe-area-inset-bottom))`,
+            paddingTop: '12px',
+            paddingBottom: `calc(14px + env(safe-area-inset-bottom))`,
             marginBottom: inputBarBottom > 0 ? inputBarBottom : 0,
             transition: 'margin-bottom 0.05s ease-out',
           }}
         >
-          <div className='flex items-center gap-2 w-full max-w-3xl bg-[#171A21] border border-[#2A2E38] rounded-2xl px-4 py-1 shadow-xl transition-colors focus-within:border-[#3A3E48]'>
+          <div className='flex items-center gap-2.5 w-full max-w-3xl bg-[#171A21] border border-[#2A2E38] rounded-2xl px-4 py-1.5 shadow-xl transition-colors focus-within:border-[#3A3E48]'>
             <input
               id='inputBox'
               type="text"
@@ -1233,7 +1234,7 @@ const Chat = () => {
             <button
               id='sendBtn'
               disabled={uploading || sending || !userQuery.trim()}
-              className='bg-[#d98c4a] text-[#0B0D11] disabled:bg-[#2a2d35] disabled:text-gray-500 disabled:cursor-not-allowed w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors shrink-0'
+              className='bg-[#d98c4a] text-[#0B0D11] disabled:bg-[#2a2d35] disabled:text-gray-500 disabled:cursor-not-allowed w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0'
               onClick={()=> !uploading && !sending && userQuery.trim() && sendMsg(userQuery)}
             >
               <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
