@@ -753,11 +753,14 @@ const Chat = () => {
       {/* Main chat area */}
       <div className="flex-1 flex flex-col min-w-0" style={{height: '100dvh', overflow: 'hidden'}}>
 
-        {/* Chat header — responsive 2-row stack on mobile, single row on desktop */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 md:gap-4 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#1E222B] w-full bg-[#0B0D11] shrink-0">
-          <div className='flex items-start md:items-center min-w-0 flex-1 gap-3'>
+        {/* Hidden shared PDF input */}
+        <input ref={fileInputRef} type="file" hidden multiple accept='.pdf' disabled={uploading} onChange={handleFileChange}/>
+
+        {/* Chat header — slim 2-row stack on mobile, single row on desktop */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 md:gap-4 px-4 sm:px-6 py-3 sm:py-4 border-b border-[#1E222B] w-full bg-[#0B0D11] shrink-0">
+          <div className='flex items-center min-w-0 flex-1 gap-3'>
             <button
-              className={`text-gray-400 hover:text-white transition-colors p-1.5 -ml-1.5 mt-0.5 md:mt-0 rounded-lg hover:bg-[#171A21] shrink-0 ${sidebarCollapsed ? 'block' : 'lg:hidden'}`}
+              className={`text-gray-400 hover:text-white transition-colors p-1.5 -ml-1.5 rounded-lg hover:bg-[#171A21] shrink-0 ${sidebarCollapsed ? 'block' : 'lg:hidden'}`}
               onClick={() => {
                 if (window.innerWidth >= 1024) {
                   setSidebarCollapsed(false)
@@ -791,7 +794,7 @@ const Chat = () => {
                 </h1>
               )}
               {chatInfo.has_documents && chatInfo.files?.length > 0 && (
-                <div className='flex flex-wrap items-center gap-2 mt-2 md:mt-1.5'>
+                <div className='hidden md:flex flex-wrap items-center gap-2 mt-1.5'>
                   {chatInfo.files.map((file, idx) => {
                     const isObj = typeof file === 'object' && file !== null
                     const fileId = isObj ? file.file_id : null
@@ -801,7 +804,7 @@ const Chat = () => {
                       <span
                         key={fileId || `${fileName}-${idx}`}
                         title={lowConf ? (file.ocr_warning || 'Low OCR confidence') : fileName}
-                        className={`inline-flex items-center gap-1.5 text-[11px] font-normal tracking-wide rounded-md px-2 py-0.5 max-w-full sm:max-w-[220px] border ${
+                        className={`inline-flex items-center gap-1.5 text-[11px] font-normal tracking-wide rounded-md px-2 py-0.5 max-w-[220px] border ${
                           lowConf
                             ? 'text-amber-300 bg-amber-500/10 border-amber-500/35'
                             : 'text-[#d98c4a] bg-[#d98c4a]/10 border-[#d98c4a]/25'
@@ -827,8 +830,8 @@ const Chat = () => {
               )}
             </div>
           </div>
-          <div className='flex items-center justify-between md:justify-end gap-2.5 shrink-0 w-full md:w-auto'>
-            <div className='grid grid-cols-2 md:flex items-center flex-1 md:flex-initial rounded-xl md:rounded-lg border border-[#2A2E38] bg-[#12151B] p-1 md:p-0.5 gap-1 md:gap-0'>
+          <div className='flex items-center justify-end shrink-0 w-full md:w-auto'>
+            <div className='grid grid-cols-2 md:flex items-center w-full md:w-auto rounded-xl md:rounded-lg border border-[#2A2E38] bg-[#12151B] p-1 md:p-0.5 gap-1 md:gap-0'>
               <button
                 type='button'
                 onClick={() => setActiveMode('qa')}
@@ -848,13 +851,6 @@ const Chat = () => {
                 Check Claims
               </button>
             </div>
-            <label className={`flex items-center justify-center gap-1.5 text-gray-300 md:text-gray-400 text-xs font-medium tracking-wide transition-colors border border-[#2A2E38] bg-[#12151B] md:bg-transparent rounded-xl md:rounded-lg px-3 py-2 md:py-1.5 shrink-0 whitespace-nowrap ${uploading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:text-white hover:border-[#3A3E48]'}`}>
-              <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-              <input ref={fileInputRef} type="file" hidden multiple accept='.pdf' disabled={uploading} onChange={handleFileChange}/>
-              <span>Add docs</span>
-            </label>
           </div>
         </div>
 
@@ -899,17 +895,28 @@ const Chat = () => {
                 disabled={checkingClaims || !chatInfo.has_documents}
                 value={claimDraft}
                 onChange={(e) => setClaimDraft(e.target.value)}
-                placeholder={chatInfo.has_documents ? 'Paste your draft paragraph or bullet points here...' : 'Attach a PDF above before checking claims...'}
+                placeholder={chatInfo.has_documents ? 'Paste your draft paragraph or bullet points here...' : 'Add a PDF document before checking claims...'}
                 className='w-full bg-[#171A21] border border-[#2A2E38] focus:border-[#d98c4a] outline-none rounded-xl p-3.5 text-sm leading-relaxed text-gray-200 placeholder-gray-500 resize-y disabled:opacity-50'
               />
               {claimError && (
                 <p className='mt-2.5 text-xs text-red-400 leading-relaxed'>{claimError}</p>
               )}
-              <div className='flex justify-end mt-4'>
+              <div className='flex items-center justify-between gap-3 mt-4'>
+                <button
+                  type='button'
+                  disabled={uploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className='inline-flex items-center gap-1.5 text-xs font-medium text-gray-300 hover:text-white bg-[#171A21] border border-[#2A2E38] hover:border-[#3A3E48] px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0'
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" strokeLinecap="round" strokeLinejoin="round"/>
+                  </svg>
+                  <span>Add docs</span>
+                </button>
                 <button
                   type='submit'
                   disabled={checkingClaims || !chatInfo.has_documents || !claimDraft.trim()}
-                  className='w-full sm:w-auto bg-[#d98c4a] hover:bg-[#c97d3c] disabled:bg-[#2a2d35] disabled:text-gray-500 text-[#0B0D11] text-xs font-semibold px-5 py-2.5 rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed'
+                  className='bg-[#d98c4a] hover:bg-[#c97d3c] disabled:bg-[#2a2d35] disabled:text-gray-500 text-[#0B0D11] text-xs font-semibold px-5 py-2.5 rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed'
                 >
                   {checkingClaims ? 'Verifying claims...' : 'Check Claims'}
                 </button>
@@ -1220,13 +1227,25 @@ const Chat = () => {
             transition: 'margin-bottom 0.05s ease-out',
           }}
         >
-          <div className='flex items-center gap-2.5 w-full max-w-3xl bg-[#171A21] border border-[#2A2E38] rounded-2xl px-4 py-1.5 shadow-xl transition-colors focus-within:border-[#3A3E48]'>
+          <div className='flex items-center gap-2 w-full max-w-3xl bg-[#171A21] border border-[#2A2E38] rounded-2xl px-2.5 sm:px-3 py-1.5 shadow-xl transition-colors focus-within:border-[#3A3E48]'>
+            <button
+              type='button'
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+              title='Add documents (PDF)'
+              aria-label='Add documents'
+              className='text-gray-400 hover:text-white hover:bg-[#222733] disabled:opacity-50 disabled:cursor-not-allowed w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0'
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            </button>
             <input
               id='inputBox'
               type="text"
               disabled={uploading || sending}
               className='flex-1 bg-transparent outline-none text-gray-200 text-sm placeholder-gray-500 py-2.5 leading-normal min-w-0 disabled:opacity-50'
-              placeholder={chatInfo.has_documents ? 'Ask a question about your documents...' : 'Attach a PDF above to start chatting...'}
+              placeholder={chatInfo.has_documents ? 'Ask a question about your documents...' : 'Add a PDF document to start chatting...'}
               onChange={(e)=> setUserquery(e.target.value)}
               value={userQuery}
               onKeyDown={(e)=> e.key === 'Enter' && !uploading && !sending && userQuery.trim() && sendMsg(userQuery)}
